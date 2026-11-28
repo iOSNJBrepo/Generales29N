@@ -13,6 +13,8 @@ jobs:
   build:
     runs-on: macos-15
     timeout-minutes: 45
+    permissions:
+      contents: write
     env:
       APP_BUNDLE_ID: ${{ secrets.APP_BUNDLE_ID || 'es.elecciones.live' }}
     steps:
@@ -159,6 +161,17 @@ jobs:
             EleccionesLive-*.ipa
           if-no-files-found: error
           retention-days: 14
+
+      - name: Publicar en Releases
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="build-${{ github.run_number }}"
+          gh release create "$TAG" EleccionesLive-*.ipa \
+            --repo "${{ github.repository }}" \
+            --title "Build ${{ github.run_number }}" \
+            --notes "IPA compilada desde ${{ github.sha }}" --latest
 
       - name: Publicar log
         if: always()

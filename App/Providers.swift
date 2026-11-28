@@ -224,9 +224,19 @@ struct TemplateProvider: ElectionProvider {
             .replacingOccurrences(of: "{codigo}", with: scope.code)
             .replacingOccurrences(of: "{tipo}", with: scope.kind.rawValue)
         guard let url = URL(string: s) else { throw ProviderError.missingURL }
-        let json = try await HTTP.json(url)
+        var headers: [String: String] = [:]
+        if let host = url.host, host.contains("29neleccionesgenerales") {
+            // La web oficial puede exigir las mismas cabeceras que manda el navegador
+            let origin = "https://\(host)"
+            headers["Referer"] = origin + "/"
+            headers["Origin"] = origin
+            headers["User-Agent"] = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
+        }
+        let json = try await HTTP.json(url, headers: headers)
+        let official = url.host?.contains("29neleccionesgenerales") ?? false
         return try ResultsParser.parse(json, chamber: chamber, scopeName: scope.name,
-                                       source: "Fuente: \(url.host ?? "URL configurada")", isSimulation: false)
+                                       source: official ? "Fuente: Ministerio del Interior (\(url.host ?? ""))" : "Fuente: \(url.host ?? "URL configurada")",
+                                       isSimulation: false)
     }
 }
 

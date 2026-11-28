@@ -39,6 +39,16 @@ struct SettingsView: View {
                 } header: { Text("Fuente de datos") }
 
                 Section {
+                    NavigationLink {
+                        OfficialExplorerView()
+                    } label: {
+                        Label("Explorar resultados.29neleccionesgenerales.com", systemImage: "safari")
+                    }
+                } header: { Text("Web oficial del Ministerio") } footer: {
+                    Text("Abre la web oficial dentro de la app, captura las peticiones de datos que hace y permite usarlas como fuente o copiar un informe.")
+                }
+
+                Section {
                     Stepper("Con la app abierta: cada \(settings.foregroundSeconds) s",
                             value: $settings.foregroundSeconds, in: 10...300, step: 5)
                     Picker("Resumen cada", selection: $settings.notifyMinutes) {
