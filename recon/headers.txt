@@ -1,0 +1,34 @@
+== https://resultados.29neleccionesgenerales.com
+HTTP/2 403 
+date: Sat, 28 Nov 2026 16:44:07 GMT
+content-type: text/html
+content-length: 919
+x-cache: Error from cloudfront
+via: 1.1 317e34db72356fbec872f4f5021e4c9c.cloudfront.net (CloudFront)
+x-amz-cf-pop: IAD61-P10
+x-amz-cf-id: VrkJ8vxzOStWyKPxv0fHP2pV-eqrKjOLmg64Li8IxJ8xUihyCUt8CQ==
+x-xss-protection: 1; mode=block
+x-frame-options: SAMEORIGIN
+referrer-policy: same-origin
+x-content-type-options: nosniff
+strict-transport-security: max-age=63072000; includeSubDomains; preload
+server: *
+x-amz-server-side-encryption: *
+
+== https://resultados.29neleccionesgenerales.es
+HTTP/2 403 
+date: Sat, 28 Nov 2026 16:44:08 GMT
+content-type: text/html
+content-length: 919
+x-cache: Error from cloudfront
+via: 1.1 a71dc86d67780d7478c72e1b147b8a32.cloudfront.net (CloudFront)
+x-amz-cf-pop: IAD61-P10
+x-amz-cf-id: n07HwrDoFfITmxKhxs-HyRSeJX-CBBS-5_U0KxaaFS7D8Pp9muse-g==
+x-xss-protection: 1; mode=block
+x-frame-options: SAMEORIGIN
+referrer-policy: same-origin
+x-content-type-options: nosniff
+strict-transport-security: max-age=63072000; includeSubDomains; preload
+server: *
+x-amz-server-side-encryption: *
+
