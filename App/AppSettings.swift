@@ -1,0 +1,64 @@
+import Foundation
+import SwiftUI
+
+enum ProviderKind: String, CaseIterable, Identifiable {
+    case generales29n, oficial, simulacion
+
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .generales29n: return "Interior · API Generales29N"
+        case .oficial: return "URL propia (experimental)"
+        case .simulacion: return "Simulación (pruebas)"
+        }
+    }
+}
+
+@MainActor
+final class AppSettings: ObservableObject {
+    static let shared = AppSettings()
+    private let d = UserDefaults.standard
+
+    @Published var provider: ProviderKind { didSet { d.set(provider.rawValue, forKey: "provider") } }
+    @Published var apiKey: String { didSet { d.set(apiKey, forKey: "apiKey") } }
+    @Published var useSimulacro: Bool { didSet { d.set(useSimulacro, forKey: "useSimulacro") } }
+    @Published var officialTemplate: String { didSet { d.set(officialTemplate, forKey: "officialTemplate") } }
+    @Published var chamber: Chamber { didSet { d.set(chamber.rawValue, forKey: "chamber") } }
+    @Published var scope: Scope {
+        didSet { if let data = try? JSONEncoder().encode(scope) { d.set(data, forKey: "scope") } }
+    }
+    /// Cada cuántos segundos se actualiza con la app abierta.
+    @Published var foregroundSeconds: Int { didSet { d.set(foregroundSeconds, forKey: "foregroundSeconds") } }
+    /// Cada cuántos minutos, como mucho, llega una notificación resumen (y se pide refresco en segundo plano).
+    @Published var notifyMinutes: Int { didSet { d.set(notifyMinutes, forKey: "notifyMinutes") } }
+    /// Aviso extra cada vez que el escrutinio cruza un múltiplo de este porcentaje (0 = desactivado).
+    @Published var milestoneStep: Int { didSet { d.set(milestoneStep, forKey: "milestoneStep") } }
+    @Published var notificationsEnabled: Bool { didSet { d.set(notificationsEnabled, forKey: "notificationsEnabled") } }
+    @Published var notifySeatChanges: Bool { didSet { d.set(notifySeatChanges, forKey: "notifySeatChanges") } }
+    @Published var autoLiveActivity: Bool { didSet { d.set(autoLiveActivity, forKey: "autoLiveActivity") } }
+    @Published var remotePushEnabled: Bool { didSet { d.set(remotePushEnabled, forKey: "remotePushEnabled") } }
+    @Published var simulationStart: Double { didSet { d.set(simulationStart, forKey: "simulationStart") } }
+
+    init() {
+        provider = ProviderKind(rawValue: d.string(forKey: "provider") ?? "") ?? .simulacion
+        apiKey = d.string(forKey: "apiKey") ?? ""
+        useSimulacro = d.object(forKey: "useSimulacro") as? Bool ?? false
+        officialTemplate = d.string(forKey: "officialTemplate") ?? ""
+        chamber = Chamber(rawValue: d.string(forKey: "chamber") ?? "") ?? .congreso
+        if let data = d.data(forKey: "scope"), let s = try? JSONDecoder().decode(Scope.self, from: data) {
+            scope = s
+        } else {
+            scope = .spain
+        }
+        foregroundSeconds = d.object(forKey: "foregroundSeconds") as? Int ?? 30
+        notifyMinutes = d.object(forKey: "notifyMinutes") as? Int ?? 5
+        milestoneStep = d.object(forKey: "milestoneStep") as? Int ?? 10
+        notificationsEnabled = d.object(forKey: "notificationsEnabled") as? Bool ?? false
+        notifySeatChanges = d.object(forKey: "notifySeatChanges") as? Bool ?? false
+        autoLiveActivity = d.object(forKey: "autoLiveActivity") as? Bool ?? true
+        remotePushEnabled = d.object(forKey: "remotePushEnabled") as? Bool ?? false
+        simulationStart = d.object(forKey: "simulationStart") as? Double ?? Date().timeIntervalSince1970
+    }
+
+    func restartSimulation() { simulationStart = Date().timeIntervalSince1970 }
+}

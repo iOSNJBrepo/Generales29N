@@ -1,0 +1,357 @@
+import SwiftUI
+import UIKit
+
+struct ContentView: View {
+    @EnvironmentObject var store: ElectionStore
+    @EnvironmentObject var settings: AppSettings
+    @EnvironmentObject var live: LiveActivityManager
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var showSettings = false
+    @State private var showScopes = false
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 14) {
+                    Picker("Cámara", selection: $settings.chamber) {
+                        ForEach(Chamber.allCases) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+
+                    Button { showScopes = true } label: {
+                        HStack {
+                            Image(systemName: "mappin.and.ellipse")
+                            Text(settings.scope.name).fontWeight(.semibold)
+                            Spacer()
+                            Image(systemName: "chevron.up.chevron.down").font(.caption)
+                        }
+                        .padding(12)
+                        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12))
+                    }
+                    .buttonStyle(.plain)
+
+                    if let e = store.error {
+                        Label(e, systemImage: "exclamationmark.triangle.fill")
+                            .font(.footnote)
+                            .foregroundStyle(.orange)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(10)
+                            .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                    }
+
+                    if let s = store.snapshot {
+                        ResultsView(snapshot: s)
+                    } else if store.isLoading {
+                        ProgressView("Cargando…").padding(40)
+                    } else {
+                        ContentUnavailableView("Sin datos todavía", systemImage: "chart.bar.xaxis",
+                                               description: Text("Desliza hacia abajo para actualizar o revisa la fuente de datos en Ajustes."))
+                    }
+                }
+                .padding()
+            }
+            .refreshable { await store.refresh(reason: .manual) }
+            .navigationTitle("Elecciones 29N")
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    if store.isLoading { ProgressView() }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showSettings = true } label: { Image(systemName: "gearshape") }
+                }
+            }
+            .sheet(isPresented: $showSettings) {
+                SettingsView()
+                    .environmentObject(store).environmentObject(settings).environmentObject(live)
+            }
+            .sheet(isPresented: $showScopes) {
+                ScopePickerView()
+                    .environmentObject(store).environmentObject(settings)
+            }
+        }
+        .onChange(of: settings.chamber) { _, _ in store.contextChanged() }
+        .onChange(of: settings.scope) { _, _ in store.contextChanged() }
+        .onChange(of: settings.provider) { _, _ in store.contextChanged() }
+        .onChange(of: scenePhase) { _, phase in store.handle(phase) }
+        .onAppear {
+            store.handle(.active)
+            if settings.remotePushEnabled { UIApplication.shared.registerForRemoteNotifications() }
+        }
+    }
+}
+
+// MARK: - Resultados
+
+struct ResultsView: View {
+    let snapshot: ElectionSnapshot
+    @EnvironmentObject var live: LiveActivityManager
+
+    var body: some View {
+        VStack(spacing: 14) {
+            StatusCard(s: snapshot)
+
+            if snapshot.parties.isEmpty {
+                Card {
+                    Label(snapshot.phase == "embargo" ? "Datos en embargo hasta el cierre de los colegios." :
+                            "Aún no hay resultados de escrutinio para este ámbito.",
+                          systemImage: "clock")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } else {
+                Card {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Text("Reparto de escaños").font(.headline)
+                            Spacer()
+                            Text("Mayoría: \(snapshot.majority)").font(.caption).foregroundStyle(.secondary)
+                        }
+                        if snapshot.totalSeatsForDisplay >= 20 {
+                            HemicycleView(parties: snapshot.sortedParties, totalSeats: snapshot.totalSeatsForDisplay)
+                                .frame(maxWidth: .infinity)
+                        }
+                        SeatBar(parties: snapshot.sortedParties, total: snapshot.totalSeatsForDisplay, majority: snapshot.majority)
+                        if let note = snapshot.seatsNote {
+                            Text(note).font(.caption2).foregroundStyle(.secondary)
+                        } else if !snapshot.seatsOfficial && snapshot.countedPct < 100 {
+                            Text("Escaños provisionales según el escrutinio en curso.").font(.caption2).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+
+                Card {
+                    VStack(spacing: 0) {
+                        ForEach(snapshot.sortedParties) { p in
+                            PartyRow(p: p, maxPct: snapshot.sortedParties.map(\.pct).max() ?? 100)
+                            if p.id != snapshot.sortedParties.last?.id { Divider() }
+                        }
+                    }
+                }
+            }
+
+            TurnoutCard(s: snapshot)
+            TotalsCard(s: snapshot)
+            LiveActivityCard(s: snapshot)
+
+            Text(snapshot.source)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Text("Resultados provisionales sin validez jurídica hasta el escrutinio general de las Juntas Electorales.")
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+struct Card<Content: View>: View {
+    @ViewBuilder var content: Content
+    var body: some View {
+        content
+            .padding(14)
+            .frame(maxWidth: .infinity)
+            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
+    }
+}
+
+struct StatusCard: View {
+    let s: ElectionSnapshot
+    var body: some View {
+        Card {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading) {
+                        Text("Escrutado").font(.caption).foregroundStyle(.secondary)
+                        Text(Fmt.pct(s.countedPct)).font(.system(size: 34, weight: .bold, design: .rounded)).monospacedDigit()
+                    }
+                    Spacer()
+                    if s.isSimulation {
+                        Text("SIMULACIÓN").font(.caption.bold()).padding(.horizontal, 8).padding(.vertical, 4)
+                            .background(Color.purple.opacity(0.2), in: Capsule())
+                    }
+                    VStack(alignment: .trailing) {
+                        Text("Actualizado").font(.caption).foregroundStyle(.secondary)
+                        Text(s.updatedAt, style: .time).font(.headline).monospacedDigit()
+                    }
+                }
+                ProgressView(value: min(100, s.countedPct), total: 100)
+                if let c = s.countedTables, let t = s.totalTables, t > 0 {
+                    Text("\(Fmt.int(c)) de \(Fmt.int(t)) mesas").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+}
+
+struct PartyRow: View {
+    let p: PartyResult
+    let maxPct: Double
+
+    var body: some View {
+        HStack(spacing: 10) {
+            RoundedRectangle(cornerRadius: 3)
+                .fill(Color(hex: p.colorHex ?? PartyColors.hex(for: p.acronym)))
+                .frame(width: 6, height: 36)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(p.acronym).font(.subheadline.bold()).lineLimit(1)
+                if p.name != p.acronym {
+                    Text(p.name).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                }
+                GeometryReader { g in
+                    Capsule().fill(Color(hex: p.colorHex ?? PartyColors.hex(for: p.acronym)).opacity(0.7))
+                        .frame(width: max(2, g.size.width * CGFloat(p.pct / max(maxPct, 1))))
+                }
+                .frame(height: 4)
+            }
+            Spacer(minLength: 8)
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(Fmt.pct(p.pct)).font(.subheadline).monospacedDigit()
+                Text(Fmt.int(p.votes)).font(.caption2).foregroundStyle(.secondary).monospacedDigit()
+                if let prev = p.previousPct {
+                    Text("\(Fmt.signed(p.pct - prev)) vs 2023").font(.caption2)
+                        .foregroundStyle(p.pct - prev >= 0 ? Color.green : Color.red)
+                }
+            }
+            VStack(spacing: 0) {
+                Text("\(p.seats)").font(.title3.bold()).monospacedDigit()
+                if let ps = p.previousSeats {
+                    let diff = p.seats - ps
+                    Text(diff == 0 ? "=" : String(format: "%+d", diff)).font(.caption2)
+                        .foregroundStyle(diff > 0 ? Color.green : (diff < 0 ? Color.red : Color.secondary))
+                }
+            }
+            .frame(minWidth: 40)
+        }
+        .padding(.vertical, 8)
+    }
+}
+
+struct TurnoutCard: View {
+    let s: ElectionSnapshot
+    var body: some View {
+        Card {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Participación").font(.headline)
+                HStack {
+                    Metric(title: "Participación", value: s.turnoutPct.map { Fmt.pct($0) } ?? "—")
+                    Metric(title: "Votantes", value: Fmt.int(s.voters))
+                    Metric(title: "Censo", value: Fmt.int(s.census))
+                }
+                if let t = s.turnoutPct, let p = s.previousTurnoutPct {
+                    Text("\(Fmt.signed(t - p, decimals: 2)) puntos respecto a 2023 (\(Fmt.pct(p)))")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                if !s.turnoutProgress.isEmpty {
+                    Divider()
+                    ForEach(s.turnoutProgress) { tp in
+                        HStack {
+                            Text(tp.label).font(.subheadline)
+                            Spacer()
+                            Text(Fmt.pct(tp.pct)).monospacedDigit()
+                            if let prev = tp.previousPct {
+                                Text("(2023: \(Fmt.pct(prev)))").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+struct TotalsCard: View {
+    let s: ElectionSnapshot
+    var body: some View {
+        if s.validVotes != nil || s.blankVotes != nil || s.nullVotes != nil {
+            Card {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Votos").font(.headline)
+                    HStack {
+                        Metric(title: "Válidos", value: Fmt.int(s.validVotes))
+                        Metric(title: "En blanco", value: Fmt.int(s.blankVotes))
+                        Metric(title: "Nulos", value: Fmt.int(s.nullVotes))
+                    }
+                    if let c = s.candidacyVotes {
+                        Text("A candidaturas: \(Fmt.int(c))").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+}
+
+struct Metric: View {
+    let title: String
+    let value: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.caption).foregroundStyle(.secondary)
+            Text(value).font(.subheadline.bold()).monospacedDigit().minimumScaleFactor(0.7).lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+struct LiveActivityCard: View {
+    let s: ElectionSnapshot
+    @EnvironmentObject var live: LiveActivityManager
+    @EnvironmentObject var settings: AppSettings
+
+    var body: some View {
+        Card {
+            VStack(alignment: .leading, spacing: 8) {
+                Label("Actividad en directo", systemImage: "livephoto").font(.headline)
+                Text(live.isActive ? "Mostrando \(s.activityTitle) en la pantalla de bloqueo y la Dynamic Island."
+                                   : "Sigue el escrutinio desde la pantalla de bloqueo y la Dynamic Island.")
+                    .font(.caption).foregroundStyle(.secondary)
+                if let e = live.lastError { Text(e).font(.caption).foregroundStyle(.red) }
+                Button {
+                    Task {
+                        if live.isActive {
+                            UserDefaults.standard.set(false, forKey: "laWanted")
+                            await live.endAll()
+                        } else {
+                            UserDefaults.standard.set(true, forKey: "laWanted")
+                            await live.start(with: s)
+                        }
+                    }
+                } label: {
+                    Text(live.isActive ? "Detener" : "Iniciar Actividad en directo").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(live.isActive ? Color.red : Color.accentColor)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+struct SeatBar: View {
+    let parties: [PartyResult]
+    let total: Int
+    let majority: Int
+
+    var body: some View {
+        GeometryReader { g in
+            ZStack(alignment: .leading) {
+                HStack(spacing: 1) {
+                    ForEach(parties.filter { $0.seats > 0 }) { p in
+                        Rectangle()
+                            .fill(Color(hex: p.colorHex ?? PartyColors.hex(for: p.acronym)))
+                            .frame(width: max(1, g.size.width * CGFloat(p.seats) / CGFloat(max(total, 1)) - 1))
+                    }
+                    Spacer(minLength: 0)
+                }
+                .background(Color.gray.opacity(0.2))
+                .clipShape(RoundedRectangle(cornerRadius: 4))
+                Rectangle()
+                    .fill(Color.primary)
+                    .frame(width: 2, height: 22)
+                    .offset(x: g.size.width * CGFloat(majority) / CGFloat(max(total, 1)) - 1)
+            }
+        }
+        .frame(height: 18)
+    }
+}

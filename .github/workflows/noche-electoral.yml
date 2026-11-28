@@ -1,0 +1,62 @@
+name: Noche electoral (push opcional)
+
+# Lánzalo a mano el domingo hacia las 19:55. Envía por APNs las actualizaciones
+# de la Actividad en directo y notificaciones resumen aunque la app esté cerrada.
+# Requiere app firmada con cuenta de Apple Developer de pago y los secretos APNS_*.
+
+on:
+  workflow_dispatch:
+    inputs:
+      chamber:
+        description: "Cámara"
+        type: choice
+        options: [congreso, senado]
+        default: congreso
+      scope_path:
+        description: "Ámbito (es.json, prov/28.json, ccaa/13.json…)"
+        default: es.json
+      scope_name:
+        description: "Nombre del ámbito para las notificaciones"
+        default: España
+      interval:
+        description: "Segundos entre consultas"
+        default: "60"
+      notify_min:
+        description: "Minutos entre notificaciones resumen"
+        default: "10"
+      duration_min:
+        description: "Duración máxima en minutos (máx. 350)"
+        default: "340"
+      simulacro:
+        description: "Usar datos de simulacro de la API"
+        type: boolean
+        default: false
+
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install "httpx[http2]" "pyjwt[crypto]"
+      - name: Bucle de actualizaciones
+        env:
+          GEN29N_API_KEY: ${{ secrets.GEN29N_API_KEY }}
+          APNS_KEY_P8: ${{ secrets.APNS_KEY_P8 }}
+          APNS_KEY_ID: ${{ secrets.APNS_KEY_ID }}
+          APNS_TEAM_ID: ${{ secrets.APNS_TEAM_ID }}
+          APNS_ENV: ${{ secrets.APNS_ENV }}
+          APP_BUNDLE_ID: ${{ secrets.APP_BUNDLE_ID }}
+          LA_PUSH_TOKEN: ${{ secrets.LA_PUSH_TOKEN }}
+          DEVICE_TOKEN: ${{ secrets.DEVICE_TOKEN }}
+          CHAMBER: ${{ inputs.chamber }}
+          SCOPE_PATH: ${{ inputs.scope_path }}
+          SCOPE_NAME: ${{ inputs.scope_name }}
+          INTERVAL: ${{ inputs.interval }}
+          NOTIFY_MIN: ${{ inputs.notify_min }}
+          DURATION_MIN: ${{ inputs.duration_min }}
+          SIMULACRO: ${{ inputs.simulacro }}
+        run: python scripts/noche_electoral.py
