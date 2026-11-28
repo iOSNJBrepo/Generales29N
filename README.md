@@ -18,6 +18,17 @@
 
 ---
 
+## Capturas
+
+<p align="center">
+  <img src="docs/resultados.png" width="19%" alt="Resultados">
+  <img src="docs/territorios.png" width="19%" alt="Territorios">
+  <img src="docs/pactos.png" width="19%" alt="Pactos">
+  <img src="docs/directo.png" width="19%" alt="Directo">
+  <img src="docs/ajustes.png" width="19%" alt="Ajustes">
+</p>
+<p align="center"><sub>Resultados · Territorios · Pactos · Directo · Ajustes (víspera electoral, con el reparto de 2023 como referencia)</sub></p>
+
 ## Funciones
 
 | Pestaña | Qué hay |
