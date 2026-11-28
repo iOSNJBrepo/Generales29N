@@ -13,7 +13,6 @@ struct ContentView: View {
             if #available(iOS 26.0, *) {
                 tabs
                     .tabBarMinimizeBehavior(.onScrollDown)
-                    .tabViewBottomAccessory { MiniStatusBar() }
             } else {
                 tabs
             }
@@ -249,37 +248,6 @@ extension View {
             self.buttonStyle(.glassProminent).tint(tint)
         } else {
             self.buttonStyle(.borderedProminent).tint(tint)
-        }
-    }
-}
-
-/// Resumen compacto que acompaña a la barra de pestañas (iOS 26).
-struct MiniStatusBar: View {
-    @EnvironmentObject var store: ElectionStore
-    @EnvironmentObject var settings: AppSettings
-
-    var body: some View {
-        if let s = store.snapshot {
-            HStack(spacing: 10) {
-                Text(s.isPreResults ? (s.turnoutPct.map { "Part. \(Fmt.pct($0, decimals: 1))" } ?? s.chamber.title)
-                                    : "\(Fmt.pct(s.countedPct, decimals: 1))")
-                    .font(.subheadline.bold()).monospacedDigit()
-                if !s.isPreResults {
-                    ForEach(Array(s.sortedParties.prefix(3))) { p in
-                        HStack(spacing: 3) {
-                            Circle().fill(Color(hex: p.colorHex ?? PartyColors.hex(for: p.acronym))).frame(width: 7, height: 7)
-                            Text("\(p.acronym) \(p.seats)").font(.caption.bold()).lineLimit(1)
-                        }
-                    }
-                } else {
-                    Text(s.scopeName).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                }
-                Spacer(minLength: 0)
-                Text(s.updatedAt, style: .time).font(.caption2).foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 14)
-        } else {
-            Text("Elecciones 29N").font(.subheadline.bold())
         }
     }
 }
