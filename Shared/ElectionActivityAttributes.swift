@@ -25,8 +25,15 @@ struct ElectionActivityAttributes: ActivityAttributes {
 }
 
 extension ElectionSnapshot {
-    func activityState() -> ElectionActivityAttributes.ContentState {
-        let top = sortedParties.prefix(6).map {
+    func activityState(favorites: [String] = []) -> ElectionActivityAttributes.ContentState {
+        var chosen = Array(sortedParties.prefix(6))
+        for f in favorites where !chosen.contains(where: { $0.key == f }) {
+            if let p = sortedParties.first(where: { $0.key == f }) {
+                if chosen.count >= 6 { chosen.removeLast() }
+                chosen.append(p)
+            }
+        }
+        let top = chosen.map {
             CompactParty(a: $0.acronym, s: $0.seats, p: $0.pct, c: $0.colorHex ?? PartyColors.hex(for: $0.acronym))
         }
         return .init(counted: countedPct,

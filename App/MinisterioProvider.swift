@@ -299,36 +299,37 @@ struct MinisterioProvider: ElectionProvider {
         guard let ds = Self.resolve(scope, in: el) else { throw DifuError.format("ámbito \(scope.name) no encontrado") }
         let scopeName = ds.n
 
-        let moment = phaseNum >= 2 ? 1 : 0
-        var json: Any? = nil
-        var lastError: Error? = nil
-        var orders = [el.ord, 0, 1, 2]
-        if let known = await store.order(for: elec) { orders.insert(known, at: 0) }
-        var seen = Set<Int>()
-        for o in orders where seen.insert(o).inserted {
-            do {
-                json = try await store.get("scope/data/getScopeData/\(ds.c)/\(o)/\(elec)/\(moment)/0")
-                await store.setOrder(o, for: elec)
-                break
-            } catch {
-                lastError = error
+        // Día (mesas y avances) y noche (escrutinio y candidaturas). La noche ya lista
+        // las candidaturas antes de votar, con sus resultados de 2023.
+        func load(_ moment: Int) async -> [String: Any]? {
+            var orders = [el.ord, 0, 1]
+            if let known = await store.order(for: elec) { orders.insert(known, at: 0) }
+            var seen = Set<Int>()
+            for o in orders where seen.insert(o).inserted {
+                if let j = try? await store.get("scope/data/getScopeData/\(ds.c)/\(o)/\(elec)/\(moment)/0") as? [String: Any] {
+                    await store.setOrder(o, for: elec)
+                    return (j["scope"] as? [String: Any]) ?? j
+                }
             }
+            return nil
         }
-        if json == nil, ds.l == 1 {
-            json = try? await store.get("scope/data/getHome/\(elec)")
+        var day = await load(0)
+        var night = await load(1)
+        if day == nil && night == nil, ds.l == 1,
+           let home = try? await store.get("scope/data/getHome/\(elec)") as? [String: Any] {
+            day = home
+            night = home
         }
 
         let partyMap = await store.parties(version: LJ.int(cfg["versionPartidosColor"]) ?? 0)
 
-        guard let root = json as? [String: Any] else {
-            // Todavía sin datos publicados: devolvemos el estado de la jornada
+        guard let sc = day ?? night else {
             var s = Self.empty(chamber: chamber, scopeName: scopeName, seq: "cfg\(cfgVersion)")
             s.phase = Self.phaseText(phaseNum, advance: advance, isOpen: isOpen)
-            if let e = lastError as? DifuError, case .http(let c) = e, c != 403 { throw e }
             return s
         }
-
-        let sc = (root["scope"] as? [String: Any]) ?? root
+        let dayScope = day ?? [:]
+        let nightScope = night ?? [:]
         var snap = Self.empty(chamber: chamber, scopeName: scopeName, seq: "")
         snap.phase = Self.phaseText(phaseNum, advance: advance, isOpen: isOpen)
         let censoNoche = Self.pv(sc["censoNoche"], src)
@@ -339,7 +340,7 @@ struct MinisterioProvider: ElectionProvider {
         var envio = Self.pv(sc["envio"], src).map { Int($0) } ?? 0
 
         // --- Día: apertura de mesas y avances de participación
-        if let av = (sc["avances"] as? [String: Any])?["avances"] as? [[String: Any]] {
+        if let av = (dayScope["avances"] as? [String: Any])?["avances"] as? [[String: Any]] {
             for a in av {
                 guard let p = Self.pv(a["participacion"], src), p > 0 else { continue }
                 let prev = (a["avancesAnt"] as? [[String: Any]])?.first.flatMap { Self.pv($0["participacion"], src) }
@@ -349,15 +350,15 @@ struct MinisterioProvider: ElectionProvider {
                 snap.turnoutPct = last.pct
                 snap.previousTurnoutPct = last.previousPct
             }
-            if let d = Self.pvString((sc["avances"] as? [String: Any])?["fecha"], src), let date = LJ.date(d) { snap.updatedAt = date }
+            if !snap.turnoutProgress.isEmpty, let d = Self.pvString((dayScope["avances"] as? [String: Any])?["fecha"], src), let date = LJ.date(d) { snap.updatedAt = date }
         }
-        if let ap = sc["apertura"] as? [String: Any], let pct = Self.pv(ap["porcMesasAbiertas"], src), pct > 0 {
+        if let ap = dayScope["apertura"] as? [String: Any], let pct = Self.pv(ap["porcMesasAbiertas"], src), pct > 0 {
             snap.seatsNote = "Mesas constituidas: \(Fmt.pct(pct))"
             if snap.turnoutProgress.isEmpty, let d = Self.pvString(ap["fecha"], src), let date = LJ.date(d) { snap.updatedAt = date }
         }
 
         // --- Noche: escrutinio
-        if let esc = sc["escrutinio"] as? [String: Any] {
+        if let esc = nightScope["escrutinio"] as? [String: Any] {
             if let e = Self.pv(esc["envio"], src) { envio = Int(e) }
             let countedTables = Self.pv(esc["mesasEscrutadas"], src).map { Int($0) }
             let totalTables = snap.totalTables
@@ -366,28 +367,45 @@ struct MinisterioProvider: ElectionProvider {
             snap.countedTables = countedTables
             snap.countedPct = countedPct
             snap.voters = Self.pv(esc["votosTotales"], src).map { Int($0) }
-            if let tp = Self.pv(esc["participacion"], src) { snap.turnoutPct = tp }
+            if let tp = Self.pv(esc["participacion"], src), tp > 0 { snap.turnoutPct = tp }
             snap.validVotes = Self.pv(esc["votosValidos"], src).map { Int($0) }
             snap.blankVotes = Self.pv(esc["votosBlancos"], src).map { Int($0) }
             snap.nullVotes = Self.pv(esc["votosNulos"], src).map { Int($0) }
             snap.candidacyVotes = Self.pv(esc["votosPartidos"], src).map { Int($0) }
             snap.seatsInScope = (Self.pv(esc["cargosEleccion"], src) ?? Self.pv(esc["cargos"], src)).map { Int($0) }
-            if let d = Self.pvString(esc["fecha"], src), let date = LJ.date(d) { snap.updatedAt = date }
+            if (Self.pv(esc["envio"], src) ?? 0) > 0, let d = Self.pvString(esc["fecha"], src), let date = LJ.date(d) { snap.updatedAt = date }
 
             for p in esc["partidos"] as? [[String: Any]] ?? [] {
-                guard let code = LJ.string(p["codigo"]), code != "00" else { continue }
+                guard let code = LJ.string(p["codigo"]) else { continue }
+                let cmp = (p["partidosEnfrentamiento"] as? [[String: Any]])?.first
+                let prevConv = cmp.flatMap { LJ.string($0["convocatoria"]) } ?? "07-23"
+                let prevCode = cmp.flatMap { LJ.string($0["codigo"]) }
+                let prevInfo = prevCode.flatMap { partyMap["\(elec)|\(prevConv)|\(Int($0) ?? -1)"] }
+                let prevPct = cmp.flatMap { Self.pv($0["porcentaje"], src) }
+                let prevSeats = cmp.flatMap { Self.pv($0["cargos"], src) }.map { Int($0) }
+
+                if code == "00" {
+                    // Concurrió en 2023 pero no ahora
+                    if let prevCode, (prevSeats ?? 0) > 0 || (prevPct ?? 0) > 0 {
+                        var r = PartyResult(name: prevInfo?.nombre ?? prevCode, acronym: prevInfo?.siglas ?? prevCode,
+                                            colorHex: prevInfo?.color, votes: 0, pct: 0, seats: 0)
+                        r.previousPct = prevPct
+                        r.previousSeats = prevSeats
+                        r.group = prevInfo?.agrupacion
+                        snap.previousOnly.append(r)
+                    }
+                    continue
+                }
                 let info = partyMap["\(elec)|\(convocatoria)|\(Int(code) ?? -1)"]
-                var r = PartyResult(name: info?.nombre ?? code,
-                                    acronym: info?.siglas ?? code,
-                                    colorHex: info?.color,
+                var r = PartyResult(name: info?.nombre ?? prevInfo?.nombre ?? code,
+                                    acronym: info?.siglas ?? prevInfo?.siglas ?? code,
+                                    colorHex: info?.color ?? prevInfo?.color,
                                     votes: Int(Self.pv(p["votos"], src) ?? 0),
                                     pct: Self.pv(p["porcentaje"], src) ?? 0,
                                     seats: Int(Self.pv(p["cargos"], src) ?? 0))
-                if let cmp = (p["partidosEnfrentamiento"] as? [[String: Any]])?.first,
-                   let delta = cmp["delta"] as? [String: Any] {
-                    if let dv = Self.pv(delta["votosPorc"], src) { r.previousPct = r.pct - dv }
-                    if let dc = Self.pv(delta["cargos"], src) { r.previousSeats = r.seats - Int(dc) }
-                }
+                r.previousPct = prevPct
+                r.previousSeats = prevSeats
+                r.group = info?.agrupacion
                 snap.parties.append(r)
             }
             if snap.seatsInScope == nil {

@@ -39,6 +39,17 @@ final class AppSettings: ObservableObject {
     @Published var autoLiveActivity: Bool { didSet { d.set(autoLiveActivity, forKey: "autoLiveActivity") } }
     @Published var remotePushEnabled: Bool { didSet { d.set(remotePushEnabled, forKey: "remotePushEnabled") } }
     @Published var simulationStart: Double { didSet { d.set(simulationStart, forKey: "simulationStart") } }
+    /// Siglas (en mayúsculas) de las formaciones favoritas.
+    @Published var favorites: [String] { didSet { d.set(favorites, forKey: "favorites") } }
+    @Published var favoriteAlerts: Bool { didSet { d.set(favoriteAlerts, forKey: "favoriteAlerts") } }
+    /// Formaciones marcadas en el simulador de pactos.
+    @Published var pactKeys: [String] { didSet { d.set(pactKeys, forKey: "pactKeys") } }
+
+    func isFavorite(_ p: PartyResult) -> Bool { favorites.contains(p.key) }
+
+    func toggleFavorite(_ p: PartyResult) {
+        if let i = favorites.firstIndex(of: p.key) { favorites.remove(at: i) } else { favorites.append(p.key) }
+    }
 
     init() {
         provider = ProviderKind(rawValue: d.string(forKey: "provider") ?? "") ?? .ministerio
@@ -64,6 +75,9 @@ final class AppSettings: ObservableObject {
         autoLiveActivity = d.object(forKey: "autoLiveActivity") as? Bool ?? true
         remotePushEnabled = d.object(forKey: "remotePushEnabled") as? Bool ?? false
         simulationStart = d.object(forKey: "simulationStart") as? Double ?? Date().timeIntervalSince1970
+        favorites = d.stringArray(forKey: "favorites") ?? []
+        favoriteAlerts = d.object(forKey: "favoriteAlerts") as? Bool ?? true
+        pactKeys = d.stringArray(forKey: "pactKeys") ?? []
     }
 
     func restartSimulation() { simulationStart = Date().timeIntervalSince1970 }

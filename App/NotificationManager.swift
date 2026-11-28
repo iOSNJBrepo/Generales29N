@@ -46,7 +46,28 @@ final class NotificationManager {
             try? await UNUserNotificationCenter.current().add(
                 UNNotificationRequest(identifier: "avance-\(last.label)-\(new.scopeName)", content: content, trigger: nil))
         }
-        guard !new.parties.isEmpty else { return }
+        guard new.parties.contains(where: { $0.votes > 0 || $0.seats > 0 }) else { return }
+
+        // Formaciones favoritas: aviso cuando cambian sus escaños
+        if settings.favoriteAlerts, let old, !settings.favorites.isEmpty {
+            for fav in settings.favorites {
+                guard let n = new.parties.first(where: { $0.key == fav }) else { continue }
+                let before = old.parties.first(where: { $0.key == fav })?.seats ?? 0
+                guard n.seats != before else { continue }
+                let diff = n.seats - before
+                let content = UNMutableNotificationContent()
+                content.title = "⭐ \(n.acronym): \(n.seats) escaños (\(String(format: "%+d", diff)))"
+                content.subtitle = "\(new.chamber.title) · \(new.scopeName)"
+                var body = "\(Fmt.pct(n.pct)) de los votos · escrutado \(Fmt.pct(new.countedPct))"
+                if let ps = n.previousSeats { body += " · 2023: \(ps)" }
+                content.body = body
+                content.sound = .default
+                content.threadIdentifier = "favorita-\(fav)"
+                content.interruptionLevel = .timeSensitive
+                try? await UNUserNotificationCenter.current().add(
+                    UNNotificationRequest(identifier: "fav-\(fav)-\(new.seq)", content: content, trigger: nil))
+            }
+        }
 
         let last = UserDefaults.standard.double(forKey: lastKey)
         let now = Date().timeIntervalSince1970
@@ -54,7 +75,8 @@ final class NotificationManager {
 
         var reason: String? = nil
         let oldPct = old?.countedPct ?? 0
-        if old == nil || (old?.parties.isEmpty ?? true) {
+        let oldHadVotes = old?.parties.contains(where: { $0.votes > 0 || $0.seats > 0 }) ?? false
+        if !oldHadVotes {
             reason = "Primeros resultados"
         } else if new.countedPct >= 100 && oldPct < 100 {
             reason = "Escrutinio completado"
@@ -72,7 +94,7 @@ final class NotificationManager {
         let content = UNMutableNotificationContent()
         content.title = "\(new.isSimulation ? "[SIMULACIÓN] " : "")\(new.chamber.title) · \(new.scopeName)"
         if let reason { content.subtitle = reason }
-        content.body = new.summaryLine(maxParties: 6)
+        content.body = Self.summary(new, favorites: settings.favorites)
         content.sound = .default
         content.threadIdentifier = "resultados-\(new.chamber.rawValue)"
         content.interruptionLevel = reason == nil ? .passive : .active
@@ -81,6 +103,20 @@ final class NotificationManager {
         let request = UNNotificationRequest(identifier: "resultado-\(new.seq)", content: content, trigger: nil)
         try? await UNUserNotificationCenter.current().add(request)
         UserDefaults.standard.set(now, forKey: lastKey)
+    }
+
+    /// Resumen con las favoritas primero.
+    static func summary(_ s: ElectionSnapshot, favorites: [String]) -> String {
+        let sorted = s.sortedParties
+        let favs = favorites.compactMap { f in sorted.first { $0.key == f } }
+        let rest = sorted.filter { !favorites.contains($0.key) }
+        let list = (favs + rest).prefix(6)
+        var parts = ["Escrutado \(Fmt.pct(s.countedPct))"]
+        for p in list {
+            let star = favorites.contains(p.key) ? "⭐" : ""
+            parts.append("\(star)\(p.acronym) \(p.seats)")
+        }
+        return parts.joined(separator: " · ")
     }
 
     private func seatsChanged(_ a: ElectionSnapshot, _ b: ElectionSnapshot) -> Bool {

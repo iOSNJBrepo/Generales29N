@@ -19,6 +19,10 @@ struct PartyResult: Codable, Hashable, Identifiable {
     var seats: Int
     var previousPct: Double? = nil
     var previousSeats: Int? = nil
+    /// Agrupación (p. ej. PSC y PSdeG se agrupan con PSOE).
+    var group: String? = nil
+
+    var key: String { acronym.uppercased() }
 }
 
 struct TurnoutPoint: Codable, Hashable, Identifiable {
@@ -53,9 +57,34 @@ struct ElectionSnapshot: Codable, Equatable {
     var fetchedAt: Date
     var source: String
     var isSimulation: Bool
+    /// Formaciones que concurrieron en 2023 y no se presentan ahora (solo datos de 2023).
+    var previousOnly: [PartyResult] = []
 
     var sortedParties: [PartyResult] {
-        parties.sorted { ($0.seats, $0.votes, $0.pct) > ($1.seats, $1.votes, $1.pct) }
+        parties.sorted {
+            ($0.seats, $0.votes, $0.pct, $0.previousSeats ?? 0, $0.previousPct ?? 0) >
+            ($1.seats, $1.votes, $1.pct, $1.previousSeats ?? 0, $1.previousPct ?? 0)
+        }
+    }
+
+    /// Todavía no hay votos escrutados.
+    var isPreResults: Bool { !parties.contains { $0.votes > 0 || $0.seats > 0 } }
+
+    /// Formaciones con escaño, actuales o de 2023.
+    func seatsTable(use2023: Bool) -> [PartyResult] {
+        let list: [PartyResult]
+        if use2023 {
+            list = (parties + previousOnly).compactMap { p in
+                guard let s = p.previousSeats, s > 0 else { return nil }
+                var q = p
+                q.seats = s
+                q.pct = p.previousPct ?? 0
+                return q
+            }
+        } else {
+            list = parties.filter { $0.seats > 0 }
+        }
+        return list.sorted { ($0.seats, $0.pct) > ($1.seats, $1.pct) }
     }
 
     var totalSeatsForDisplay: Int {

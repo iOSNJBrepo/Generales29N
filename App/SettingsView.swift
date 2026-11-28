@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 
 struct SettingsView: View {
+    var inTab: Bool = false
     @EnvironmentObject var store: ElectionStore
     @EnvironmentObject var settings: AppSettings
     @EnvironmentObject var live: LiveActivityManager
@@ -40,6 +41,8 @@ struct SettingsView: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 } header: { Text("Fuente de datos") }
+
+                FavoritesSection()
 
                 Section {
                     NavigationLink {
@@ -116,10 +119,10 @@ struct SettingsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Listo") {
+                    if !inTab { Button("Listo") {
                         dismiss()
                         store.contextChanged()
-                    }
+                    } }
                 }
             }
         }
@@ -144,6 +147,58 @@ struct TokenRow: View {
                         .buttonStyle(.borderless)
                 }
             }
+        }
+    }
+}
+
+
+/// Formaciones favoritas: se destacan en la lista, encabezan las notificaciones,
+/// aparecen siempre en la Actividad en directo y avisan cuando cambian sus escaños.
+struct FavoritesSection: View {
+    @EnvironmentObject var store: ElectionStore
+    @EnvironmentObject var settings: AppSettings
+    @State private var expanded = false
+
+    private var candidates: [PartyResult] {
+        guard let s = store.snapshot else { return [] }
+        var seen = Set<String>()
+        return s.sortedParties.filter { seen.insert($0.key).inserted }
+    }
+
+    var body: some View {
+        Section {
+            Toggle("Avisar cuando cambien sus escaños", isOn: $settings.favoriteAlerts)
+            if !settings.favorites.isEmpty {
+                Text("Favoritas: " + settings.favorites.joined(separator: ", "))
+                    .font(.subheadline)
+            }
+            DisclosureGroup("Elegir formaciones", isExpanded: $expanded) {
+                if candidates.isEmpty {
+                    Text("Carga primero los datos en Resultados.").foregroundStyle(.secondary)
+                }
+                ForEach(candidates) { p in
+                    Button {
+                        settings.toggleFavorite(p)
+                    } label: {
+                        HStack {
+                            RoundedRectangle(cornerRadius: 2)
+                                .fill(Color(hex: p.colorHex ?? PartyColors.hex(for: p.acronym)))
+                                .frame(width: 5, height: 22)
+                            VStack(alignment: .leading) {
+                                Text(p.acronym).foregroundStyle(.primary)
+                                if p.name != p.acronym {
+                                    Text(p.name).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                                }
+                            }
+                            Spacer()
+                            Image(systemName: settings.isFavorite(p) ? "star.fill" : "star")
+                                .foregroundStyle(settings.isFavorite(p) ? Color.yellow : Color.secondary)
+                        }
+                    }
+                }
+            }
+        } header: { Text("Formaciones favoritas") } footer: {
+            Text("Las favoritas salen destacadas, encabezan los resúmenes, se muestran siempre en la Actividad en directo y te avisan en cuanto ganan o pierden un escaño.")
         }
     }
 }

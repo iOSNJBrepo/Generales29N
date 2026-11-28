@@ -6,17 +6,54 @@ struct ContentView: View {
     @EnvironmentObject var settings: AppSettings
     @EnvironmentObject var live: LiveActivityManager
     @Environment(\.scenePhase) private var scenePhase
-    @State private var showSettings = false
+    @State private var tab = 0
+
+    var body: some View {
+        TabView(selection: $tab) {
+            MainResultsTab()
+                .tabItem { Label("Resultados", systemImage: "chart.bar.fill") }
+                .tag(0)
+            TerritoriesView()
+                .tabItem { Label("Territorios", systemImage: "map") }
+                .tag(1)
+            PactsView()
+                .tabItem { Label("Pactos", systemImage: "person.3.sequence.fill") }
+                .tag(2)
+            SettingsView(inTab: true)
+                .tabItem { Label("Ajustes", systemImage: "gearshape") }
+                .tag(3)
+        }
+        .onChange(of: settings.chamber) { _, _ in store.contextChanged() }
+        .onChange(of: settings.scope) { _, _ in store.contextChanged() }
+        .onChange(of: settings.provider) { _, _ in store.contextChanged() }
+        .onChange(of: scenePhase) { _, phase in store.handle(phase) }
+        .onAppear {
+            store.handle(.active)
+            if settings.remotePushEnabled { UIApplication.shared.registerForRemoteNotifications() }
+        }
+    }
+}
+
+struct ChamberPicker: View {
+    @EnvironmentObject var settings: AppSettings
+    var body: some View {
+        Picker("Cámara", selection: $settings.chamber) {
+            ForEach(Chamber.allCases) { Text($0.title).tag($0) }
+        }
+        .pickerStyle(.segmented)
+    }
+}
+
+struct MainResultsTab: View {
+    @EnvironmentObject var store: ElectionStore
+    @EnvironmentObject var settings: AppSettings
     @State private var showScopes = false
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 14) {
-                    Picker("Cámara", selection: $settings.chamber) {
-                        ForEach(Chamber.allCases) { Text($0.title).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
+                    ChamberPicker()
 
                     Button { showScopes = true } label: {
                         HStack {
@@ -53,29 +90,14 @@ struct ContentView: View {
             .refreshable { await store.refresh(reason: .manual) }
             .navigationTitle("Elecciones 29N")
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .topBarTrailing) {
                     if store.isLoading { ProgressView() }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { showSettings = true } label: { Image(systemName: "gearshape") }
-                }
-            }
-            .sheet(isPresented: $showSettings) {
-                SettingsView()
-                    .environmentObject(store).environmentObject(settings).environmentObject(live)
             }
             .sheet(isPresented: $showScopes) {
                 ScopePickerView()
                     .environmentObject(store).environmentObject(settings)
             }
-        }
-        .onChange(of: settings.chamber) { _, _ in store.contextChanged() }
-        .onChange(of: settings.scope) { _, _ in store.contextChanged() }
-        .onChange(of: settings.provider) { _, _ in store.contextChanged() }
-        .onChange(of: scenePhase) { _, phase in store.handle(phase) }
-        .onAppear {
-            store.handle(.active)
-            if settings.remotePushEnabled { UIApplication.shared.registerForRemoteNotifications() }
         }
     }
 }
@@ -84,9 +106,13 @@ struct ContentView: View {
 
 struct ResultsView: View {
     let snapshot: ElectionSnapshot
-    @EnvironmentObject var live: LiveActivityManager
+    var showLiveActivity: Bool = true
+    @EnvironmentObject var settings: AppSettings
 
     var body: some View {
+        let pre = snapshot.isPreResults
+        let table = snapshot.seatsTable(use2023: pre)
+        let tableTotal = pre ? max(table.reduce(0) { $0 + $1.seats }, 1) : snapshot.totalSeatsForDisplay
         VStack(spacing: 14) {
             StatusCard(s: snapshot)
 
@@ -103,31 +129,41 @@ struct ResultsView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
             } else {
-                Card {
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            Text("Reparto de escaños").font(.headline)
-                            Spacer()
-                            Text("Mayoría: \(snapshot.majority)").font(.caption).foregroundStyle(.secondary)
-                        }
-                        if snapshot.totalSeatsForDisplay >= 20 {
-                            HemicycleView(parties: snapshot.sortedParties, totalSeats: snapshot.totalSeatsForDisplay)
-                                .frame(maxWidth: .infinity)
-                        }
-                        SeatBar(parties: snapshot.sortedParties, total: snapshot.totalSeatsForDisplay, majority: snapshot.majority)
-                        if let note = snapshot.seatsNote {
-                            Text(note).font(.caption2).foregroundStyle(.secondary)
-                        } else if !snapshot.seatsOfficial && snapshot.countedPct < 100 {
-                            Text("Escaños provisionales según el escrutinio en curso.").font(.caption2).foregroundStyle(.secondary)
+                if !table.isEmpty {
+                    Card {
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack {
+                                Text(pre ? "Reparto de 2023 (referencia)" : "Reparto de escaños").font(.headline)
+                                Spacer()
+                                Text("Mayoría: \(tableTotal / 2 + 1)").font(.caption).foregroundStyle(.secondary)
+                            }
+                            if tableTotal >= 20 {
+                                HemicycleView(parties: table, totalSeats: tableTotal)
+                                    .frame(maxWidth: .infinity)
+                            }
+                            SeatBar(parties: table, total: tableTotal, majority: tableTotal / 2 + 1)
+                            if pre {
+                                Text("Aún no hay votos escrutados: se muestran los escaños de julio de 2023.")
+                                    .font(.caption2).foregroundStyle(.secondary)
+                            } else if let note = snapshot.seatsNote {
+                                Text(note).font(.caption2).foregroundStyle(.secondary)
+                            } else if !snapshot.seatsOfficial && snapshot.countedPct < 100 {
+                                Text("Escaños provisionales según el escrutinio en curso.").font(.caption2).foregroundStyle(.secondary)
+                            }
                         }
                     }
                 }
 
                 Card {
-                    VStack(spacing: 0) {
-                        ForEach(snapshot.sortedParties) { p in
-                            PartyRow(p: p, maxPct: snapshot.sortedParties.map(\.pct).max() ?? 100)
-                            if p.id != snapshot.sortedParties.last?.id { Divider() }
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(pre ? "Candidaturas (\(snapshot.parties.count))" : "Resultados por candidatura")
+                            .font(.headline).padding(.bottom, 4)
+                        let list = snapshot.sortedParties
+                        let maxPct = list.map { pre ? ($0.previousPct ?? 0) : $0.pct }.max() ?? 100
+                        ForEach(list) { p in
+                            PartyRow(p: p, maxPct: maxPct, preview: pre,
+                                     favorite: settings.isFavorite(p))
+                            if p.id != list.last?.id { Divider() }
                         }
                     }
                 }
@@ -135,7 +171,7 @@ struct ResultsView: View {
 
             TurnoutCard(s: snapshot)
             TotalsCard(s: snapshot)
-            LiveActivityCard(s: snapshot)
+            if showLiveActivity { LiveActivityCard(s: snapshot) }
 
             Text(snapshot.source)
                 .font(.caption2)
@@ -194,41 +230,56 @@ struct StatusCard: View {
 struct PartyRow: View {
     let p: PartyResult
     let maxPct: Double
+    var preview: Bool = false
+    var favorite: Bool = false
 
     var body: some View {
+        let color = Color(hex: p.colorHex ?? PartyColors.hex(for: p.acronym))
+        let shownPct = preview ? (p.previousPct ?? 0) : p.pct
         HStack(spacing: 10) {
-            RoundedRectangle(cornerRadius: 3)
-                .fill(Color(hex: p.colorHex ?? PartyColors.hex(for: p.acronym)))
-                .frame(width: 6, height: 36)
+            RoundedRectangle(cornerRadius: 3).fill(color).frame(width: 6, height: 36)
             VStack(alignment: .leading, spacing: 3) {
-                Text(p.acronym).font(.subheadline.bold()).lineLimit(1)
+                HStack(spacing: 4) {
+                    if favorite { Image(systemName: "star.fill").font(.caption2).foregroundStyle(.yellow) }
+                    Text(p.acronym).font(.subheadline.bold()).lineLimit(1)
+                }
                 if p.name != p.acronym {
                     Text(p.name).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                 }
                 GeometryReader { g in
-                    Capsule().fill(Color(hex: p.colorHex ?? PartyColors.hex(for: p.acronym)).opacity(0.7))
-                        .frame(width: max(2, g.size.width * CGFloat(p.pct / max(maxPct, 1))))
+                    Capsule().fill(color.opacity(preview ? 0.35 : 0.7))
+                        .frame(width: max(2, g.size.width * CGFloat(shownPct / max(maxPct, 1))))
                 }
                 .frame(height: 4)
             }
             Spacer(minLength: 8)
-            VStack(alignment: .trailing, spacing: 2) {
-                Text(Fmt.pct(p.pct)).font(.subheadline).monospacedDigit()
-                Text(Fmt.int(p.votes)).font(.caption2).foregroundStyle(.secondary).monospacedDigit()
-                if let prev = p.previousPct {
-                    Text("\(Fmt.signed(p.pct - prev)) vs 2023").font(.caption2)
-                        .foregroundStyle(p.pct - prev >= 0 ? Color.green : Color.red)
+            if preview {
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text("2023").font(.caption2).foregroundStyle(.secondary)
+                    Text(p.previousPct.map { Fmt.pct($0) } ?? "nueva").font(.subheadline).monospacedDigit()
                 }
-            }
-            VStack(spacing: 0) {
-                Text("\(p.seats)").font(.title3.bold()).monospacedDigit()
-                if let ps = p.previousSeats {
-                    let diff = p.seats - ps
-                    Text(diff == 0 ? "=" : String(format: "%+d", diff)).font(.caption2)
-                        .foregroundStyle(diff > 0 ? Color.green : (diff < 0 ? Color.red : Color.secondary))
+                Text(p.previousSeats.map { "\($0)" } ?? "–")
+                    .font(.title3.bold()).monospacedDigit().foregroundStyle(.secondary)
+                    .frame(minWidth: 40)
+            } else {
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(Fmt.pct(p.pct)).font(.subheadline).monospacedDigit()
+                    Text(Fmt.int(p.votes)).font(.caption2).foregroundStyle(.secondary).monospacedDigit()
+                    if let prev = p.previousPct {
+                        Text("\(Fmt.signed(p.pct - prev)) vs 2023").font(.caption2)
+                            .foregroundStyle(p.pct - prev >= 0 ? Color.green : Color.red)
+                    }
                 }
+                VStack(spacing: 0) {
+                    Text("\(p.seats)").font(.title3.bold()).monospacedDigit()
+                    if let ps = p.previousSeats {
+                        let diff = p.seats - ps
+                        Text(diff == 0 ? "=" : String(format: "%+d", diff)).font(.caption2)
+                            .foregroundStyle(diff > 0 ? Color.green : (diff < 0 ? Color.red : Color.secondary))
+                    }
+                }
+                .frame(minWidth: 40)
             }
-            .frame(minWidth: 40)
         }
         .padding(.vertical, 8)
     }
