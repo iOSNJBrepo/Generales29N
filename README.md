@@ -33,8 +33,8 @@
 
 | Pestaña | Qué hay |
 |---|---|
-| **Resultados** | Hemiciclo del Congreso, escaños, votos y porcentaje de cada formación, participación por avances (14:00 y 18:00), % escrutado, comparación con 2023 y candidatos del Senado más votados. Antes de que empiece el recuento ya salen todas las formaciones que se presentan. |
-| **Territorios** | España, comunidades, provincias (circunscripciones), voto exterior (CERA) y municipios, con el árbol territorial oficial. Incluye la **batalla por el último escaño** de cada provincia: quién lo tiene, quién lo persigue y cuántos votos le faltan. |
+| **Resultados** | Hemiciclo del Congreso, escaños, votos y porcentaje de cada formación, participación por avances (14:00 y 18:00), % escrutado, abstención, voto en blanco y nulo frente a 2023, comparación con 2023, candidatos del Senado más votados y una **tarjeta para compartir** el resultado como imagen. Antes de que empiece el recuento ya salen todas las formaciones que se presentan. |
+| **Territorios** | España, comunidades, provincias (circunscripciones), voto exterior (CERA) y municipios, con el árbol territorial oficial. Incluye el **mapa de España** con el ganador de cada provincia (y el de 2023), **qué falta por escrutar** (mesas y escaños aún en juego) y la **batalla por el último escaño** de cada provincia: quién lo tiene, quién lo persigue y cuántos votos le faltan. |
 | **Pactos** | Simulador de mayorías: suma formaciones y comprueba si llegan a 176 escaños, con el hemiciclo resaltado. |
 | **Directo** | Señal en directo de la rueda de prensa oficial (con imagen en imagen) y vídeos publicados. |
 | **Ajustes** | Partidos favoritos, frecuencia de refresco y notificaciones, Actividad en directo, alertas de último escaño y explorador de la web oficial. |
@@ -48,7 +48,7 @@
 
 La app lee directamente el servicio de difusión de la web oficial de resultados
 (`resultados.29neleccionesgenerales.com`): configuración de la noche, nomenclátor territorial, catálogo de partidos
-y datos de cada ámbito para el Congreso y el Senado. Para pruebas sin red existe el modo **Simulación**, que va del 0 al
+y datos de cada ámbito para el Congreso y el Senado. El mapa de provincias se dibuja con la geometría de [click_that_hood](https://github.com/codeforgermany/click_that_hood) (licencia MIT), simplificada. Para pruebas sin red existe el modo **Simulación**, que va del 0 al
 100 % en unos minutos.
 
 La web oficial solo responde desde España, así que la app debe usarse con una conexión española.
