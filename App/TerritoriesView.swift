@@ -15,10 +15,22 @@ struct TerritoriesView: View {
                 if settings.provider == .ministerio {
                     Section {
                         NavigationLink {
+                            SpainMapView()
+                        } label: {
+                            Label("Mapa de España", systemImage: "map.fill")
+                        }
+                        NavigationLink {
+                            PendingView()
+                        } label: {
+                            Label("Qué falta por escrutar", systemImage: "hourglass")
+                        }
+                        NavigationLink {
                             BattleView()
                         } label: {
                             Label("Batalla por el último escaño", systemImage: "flag.checkered.2.crossed")
                         }
+                    } footer: {
+                        Text("Congreso, por circunscripciones.")
                     }
                 }
                 if let sections {

@@ -372,6 +372,11 @@ struct MinisterioProvider: ElectionProvider {
             snap.blankVotes = Self.pv(esc["votosBlancos"], src).map { Int($0) }
             snap.nullVotes = Self.pv(esc["votosNulos"], src).map { Int($0) }
             snap.candidacyVotes = Self.pv(esc["votosPartidos"], src).map { Int($0) }
+            snap.abstention = Self.pv(esc["abstencion"], src).map { Int($0) }
+            snap.abstentionPct = Self.pv(esc["porcAbstencion"], src)
+            snap.blankPct = Self.pv(esc["porcVotosBlancos"], src)
+            snap.nullPct = Self.pv(esc["porcVotosNulos"], src)
+            snap.prev = Self.previousTotals(esc["escrutinioAnt"] ?? nightScope["escrutinioAnt"], src)
             snap.seatsInScope = (Self.pv(esc["cargosEleccion"], src) ?? Self.pv(esc["cargos"], src)).map { Int($0) }
             if (Self.pv(esc["envio"], src) ?? 0) > 0, let d = Self.pvString(esc["fecha"], src), let date = LJ.date(d) { snap.updatedAt = date }
 
@@ -459,6 +464,24 @@ struct MinisterioProvider: ElectionProvider {
         return snap
     }
 
+    /// Totales de 2023 (escrutinioAnt: lista por convocatoria anterior).
+    static func previousTotals(_ any: Any?, _ src: String) -> VoteTotals? {
+        var list = any as? [[String: Any]] ?? []
+        if list.isEmpty, let one = any as? [String: Any] { list = [one] }
+        guard let e = list.first(where: { LJ.string($0["convocatoria"]) == "07-23" }) ?? list.first else { return nil }
+        func n(_ k: String) -> Double? { pv(e[k], src) }
+        let t = VoteTotals(turnoutPct: n("participacion"),
+                           abstention: n("abstencion").map { Int($0) },
+                           abstentionPct: n("porcAbstencion"),
+                           blank: n("votosBlancos").map { Int($0) },
+                           blankPct: n("porcVotosBlancos"),
+                           null: n("votosNulos").map { Int($0) },
+                           nullPct: n("porcVotosNulos"),
+                           voters: n("votosTotales").map { Int($0) })
+        let has = [t.turnoutPct, t.abstentionPct, t.blankPct, t.nullPct].contains { ($0 ?? 0) > 0 }
+        return has ? t : nil
+    }
+
     static func phaseText(_ phase: Int, advance: Int, isOpen: Bool) -> String {
         if !isOpen && phase == 0 { return "La web oficial abre el 29N" }
         switch phase {
@@ -507,8 +530,52 @@ struct PressInfo {
     let videos: [PressVideo]
 }
 
+struct ProvinceParty: Hashable {
+    let acronym: String
+    let color: String?
+    let votes: Int
+    let pct: Double
+    let seats: Int
+    let previousPct: Double?
+    let previousSeats: Int?
+}
+
+/// Estado de una circunscripción del Congreso (mapa, lo que falta por escrutar y último escaño).
+struct ProvinceStatus: Identifiable, Hashable {
+    var id: String { scopeId }
+    let scopeId: String
+    let code: String
+    let name: String
+    let seats: Int?
+    let counted: Double
+    let countedTables: Int?
+    let totalTables: Int?
+    let census: Int?
+    let parties: [ProvinceParty]
+    let lastParty: String?
+    let lastColor: String?
+    let chaser: String?
+    let chaserColor: String?
+    let votesMissing: Int?
+
+    var hasVotes: Bool { parties.contains { $0.votes > 0 } }
+    var winner: ProvinceParty? {
+        hasVotes ? parties.max { ($0.votes, $0.seats) < ($1.votes, $1.seats) } : nil
+    }
+    var winner2023: ProvinceParty? {
+        parties.filter { ($0.previousPct ?? 0) > 0 }.max { ($0.previousPct ?? 0) < ($1.previousPct ?? 0) }
+    }
+    var pendingTables: Int? {
+        guard let t = totalTables else { return nil }
+        if let c = countedTables { return max(0, t - c) }
+        return Int((Double(t) * (100 - counted) / 100).rounded())
+    }
+    var scope: Scope { Scope(kind: .provincia, code: code, name: name, customPath: nil, remoteId: scopeId, level: 30) }
+}
+
 extension MinisterioProvider {
-    func battle() async throws -> [BattleItem] {
+    /// Las 52 circunscripciones del Congreso (getScopeData de noche, en tandas de 8).
+    func provinces() async throws -> [ProvinceStatus] {
         let store = DifuStore.shared
         let cfg = try await store.getConfig(maxAge: 30)
         let src = LJ.string(cfg["source"]) ?? "pro"
@@ -518,38 +585,73 @@ extension MinisterioProvider {
         let partyMap = await store.parties(version: LJ.int(cfg["versionPartidosColor"]) ?? 0)
         let order = await store.order(for: 2) ?? el.ord
 
-        var out: [BattleItem] = []
+        var out: [ProvinceStatus] = []
         var start = 0
         while start < provs.count {
             let chunk = Array(provs[start..<min(start + 8, provs.count)])
             start += 8
-            await withTaskGroup(of: BattleItem?.self) { group in
+            await withTaskGroup(of: ProvinceStatus?.self) { group in
                 for p in chunk {
-                    group.addTask { await Self.battleItem(p, order: order, src: src, partyMap: partyMap) }
+                    group.addTask { await Self.provinceStatus(p, order: order, src: src, partyMap: partyMap) }
                 }
                 for await item in group { if let item { out.append(item) } }
             }
         }
-        return out.sorted { ($0.votesMissing ?? Int.max, $0.name) < ($1.votesMissing ?? Int.max, $1.name) }
+        if out.isEmpty { throw DifuError.http(403) }
+        return out.sorted { $0.name.localizedCompare($1.name) == .orderedAscending }
     }
 
-    static func battleItem(_ p: DifuScope, order: Int, src: String, partyMap: [String: DifuParty]) async -> BattleItem? {
-        guard let j = try? await DifuStore.shared.get("scope/data/getScopeData/\(p.c)/\(order)/2/1/0") as? [String: Any],
-              let sc = j["scope"] as? [String: Any],
-              let esc = sc["escrutinio"] as? [String: Any],
-              let ultimo = esc["partidoUltimoEscano"] as? [String: Any],
-              let code = LJ.string(ultimo["codigo"]) else { return nil }
+    static func provinceStatus(_ p: DifuScope, order: Int, src: String, partyMap: [String: DifuParty]) async -> ProvinceStatus? {
+        guard let j = try? await DifuStore.shared.get("scope/data/getScopeData/\(p.c)/\(order)/2/1/0") as? [String: Any] else { return nil }
+        let sc = (j["scope"] as? [String: Any]) ?? j
+        let esc = sc["escrutinio"] as? [String: Any] ?? [:]
         let conv = LJ.string(sc["convocatoria"]) ?? "11-26"
-        let info = partyMap["2|\(conv)|\(Int(code) ?? -1)"]
+        func info(_ code: String?, _ c: String? = nil) -> DifuParty? {
+            let cv = c ?? conv
+            return code.flatMap { partyMap["2|\(cv)|\(Int($0) ?? -1)"] }
+        }
+        var parties: [ProvinceParty] = []
+        for x in esc["partidos"] as? [[String: Any]] ?? [] {
+            guard let code = LJ.string(x["codigo"]), code != "00" else { continue }
+            let cmp = (x["partidosEnfrentamiento"] as? [[String: Any]])?.first
+            let prevInfo = info(cmp.flatMap { LJ.string($0["codigo"]) }, cmp.flatMap { LJ.string($0["convocatoria"]) } ?? "07-23")
+            let i = info(code) ?? prevInfo
+            parties.append(ProvinceParty(acronym: i?.siglas ?? code, color: i?.color,
+                                         votes: Int(pv(x["votos"], src) ?? 0),
+                                         pct: pv(x["porcentaje"], src) ?? 0,
+                                         seats: Int(pv(x["cargos"], src) ?? 0),
+                                         previousPct: cmp.flatMap { pv($0["porcentaje"], src) },
+                                         previousSeats: cmp.flatMap { pv($0["cargos"], src) }.map { Int($0) }))
+        }
+        parties.sort { ($0.votes, $0.seats, $0.previousPct ?? 0) > ($1.votes, $1.seats, $1.previousPct ?? 0) }
+        let total = pv(sc["numMesas"], src).map { Int($0) }
+        let countedTables = pv(esc["mesasEscrutadas"], src).map { Int($0) }
+        var counted = pv(esc["porcMesasEscrutadas"], src) ?? 0
+        if counted == 0, let c = countedTables, let t = total, t > 0 { counted = Double(c) / Double(t) * 100 }
+        let ultimo = esc["partidoUltimoEscano"] as? [String: Any]
+        let lastCode = ultimo.flatMap { LJ.string($0["codigo"]) }
         let cerca = esc["partidoCercano"] as? [String: Any]
         let code2 = cerca.flatMap { LJ.string($0["codigo"]) }
-        let info2 = code2.flatMap { partyMap["2|\(conv)|\(Int($0) ?? -1)"] }
-        return BattleItem(scopeId: p.c, name: p.n,
-                          seats: (pv(esc["cargosEleccion"], src) ?? pv(esc["cargos"], src)).map { Int($0) },
-                          counted: pv(esc["porcMesasEscrutadas"], src) ?? 0,
-                          lastParty: info?.siglas ?? code, lastColor: info?.color,
-                          chaser: info2?.siglas ?? code2, chaserColor: info2?.color,
-                          votesMissing: cerca.flatMap { LJ.int($0["votosFaltantes"]) })
+        let seats = (pv(esc["cargosEleccion"], src) ?? pv(esc["cargos"], src)).map { Int($0) }
+        let seats2023 = parties.compactMap(\.previousSeats).reduce(0, +)
+        return ProvinceStatus(scopeId: p.c, code: p.co, name: p.n,
+                              seats: (seats ?? 0) > 0 ? seats : (seats2023 > 0 ? seats2023 : nil),
+                              counted: counted, countedTables: countedTables, totalTables: total,
+                              census: (pv(sc["censoNoche"], src) ?? pv(sc["censoINE"], src)).map { Int($0) },
+                              parties: parties,
+                              lastParty: lastCode.map { info($0)?.siglas ?? $0 }, lastColor: info(lastCode)?.color,
+                              chaser: code2.map { info($0)?.siglas ?? $0 }, chaserColor: info(code2)?.color,
+                              votesMissing: cerca.flatMap { LJ.int($0["votosFaltantes"]) })
+    }
+
+    func battle(from provinces: [ProvinceStatus]) -> [BattleItem] {
+        provinces.compactMap { p -> BattleItem? in
+            guard let last = p.lastParty else { return nil }
+            return BattleItem(scopeId: p.scopeId, name: p.name, seats: p.seats, counted: p.counted,
+                              lastParty: last, lastColor: p.lastColor,
+                              chaser: p.chaser, chaserColor: p.chaserColor, votesMissing: p.votesMissing)
+        }
+        .sorted { ($0.votesMissing ?? Int.max, $0.name) < ($1.votesMissing ?? Int.max, $1.name) }
     }
 
     func press() async throws -> PressInfo {

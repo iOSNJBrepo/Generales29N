@@ -36,6 +36,17 @@ struct CandidateResult: Codable, Hashable, Identifiable {
     var order: Int
 }
 
+struct VoteTotals: Codable, Hashable {
+    var turnoutPct: Double?
+    var abstention: Int?
+    var abstentionPct: Double?
+    var blank: Int?
+    var blankPct: Double?
+    var null: Int?
+    var nullPct: Double?
+    var voters: Int?
+}
+
 struct TurnoutPoint: Codable, Hashable, Identifiable {
     var id: String { label }
     var label: String
@@ -72,6 +83,35 @@ struct ElectionSnapshot: Codable, Equatable {
     var previousOnly: [PartyResult] = []
     /// Candidatos (Senado: voto a personas).
     var candidates: [CandidateResult] = []
+    /// Abstención y porcentajes oficiales (blancos sobre válidos, nulos sobre votantes).
+    var abstention: Int? = nil
+    var abstentionPct: Double? = nil
+    var blankPct: Double? = nil
+    var nullPct: Double? = nil
+    /// Mismos datos de las generales de 2023 en este ámbito.
+    var prev: VoteTotals? = nil
+
+    /// Abstención calculada si la fuente no la trae.
+    var abstentionValue: Int? {
+        if let a = abstention { return a }
+        if let c = census, let v = voters, c > 0, v > 0 { return max(0, c - v) }
+        return nil
+    }
+    var abstentionPctValue: Double? {
+        if let p = abstentionPct, p > 0 { return p }
+        if let a = abstentionValue, let c = census, c > 0, (voters ?? 0) > 0 { return Double(a) / Double(c) * 100 }
+        return nil
+    }
+    var blankPctValue: Double? {
+        if let p = blankPct, p > 0 { return p }
+        if let b = blankVotes, let v = validVotes, v > 0 { return Double(b) / Double(v) * 100 }
+        return nil
+    }
+    var nullPctValue: Double? {
+        if let p = nullPct, p > 0 { return p }
+        if let n = nullVotes, let v = voters, v > 0 { return Double(n) / Double(v) * 100 }
+        return nil
+    }
 
     var sortedParties: [PartyResult] {
         parties.sorted {

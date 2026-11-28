@@ -62,6 +62,7 @@ struct MainResultsTab: View {
     @EnvironmentObject var store: ElectionStore
     @EnvironmentObject var settings: AppSettings
     @State private var showScopes = false
+    @State private var showShare = false
 
     var body: some View {
         NavigationStack {
@@ -93,7 +94,9 @@ struct MainResultsTab: View {
                     }
 
                     if let s = store.snapshot {
-                        ResultsView(snapshot: s)
+                        ResultsView(snapshot: s,
+                                    showMap: settings.provider == .ministerio && settings.chamber == .congreso
+                                        && settings.scope.kind == .nacional)
                     } else if store.isLoading {
                         ProgressView("Cargando…").padding(40)
                     } else {
@@ -109,6 +112,17 @@ struct MainResultsTab: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     if store.isLoading { ProgressView() }
                 }
+                ToolbarItem(placement: .topBarTrailing) {
+                    if store.snapshot != nil {
+                        Button { showShare = true } label: { Image(systemName: "square.and.arrow.up") }
+                            .accessibilityLabel("Compartir resultados")
+                    }
+                }
+            }
+            .sheet(isPresented: $showShare) {
+                if let s = store.snapshot {
+                    ShareResultsSheet(snapshot: s, favorites: settings.favorites)
+                }
             }
             .sheet(isPresented: $showScopes) {
                 ScopePickerView()
@@ -123,6 +137,7 @@ struct MainResultsTab: View {
 struct ResultsView: View {
     let snapshot: ElectionSnapshot
     var showLiveActivity: Bool = true
+    var showMap: Bool = false
     @EnvironmentObject var settings: AppSettings
 
     var body: some View {
@@ -185,6 +200,8 @@ struct ResultsView: View {
                 }
             }
 
+            if showMap { MapPreviewCard() }
+
             if !snapshot.candidates.isEmpty {
                 CandidatesCard(s: snapshot)
             } else if snapshot.chamber == .senado && !snapshot.parties.isEmpty {
@@ -201,7 +218,7 @@ struct ResultsView: View {
             }
 
             TurnoutCard(s: snapshot)
-            TotalsCard(s: snapshot)
+            VotesCard(s: snapshot)
             if showLiveActivity { LiveActivityCard(s: snapshot) }
 
             Text(snapshot.source)

@@ -258,6 +258,8 @@ struct CandidatesCard: View {
 final class BattleMonitor: ObservableObject {
     static let shared = BattleMonitor()
     @Published private(set) var items: [BattleItem] = []
+    /// Las 52 circunscripciones (mapa y lo que falta por escrutar).
+    @Published private(set) var provinces: [ProvinceStatus] = []
     @Published private(set) var updated: Date?
     @Published private(set) var loading = false
     @Published var error: String?
@@ -269,7 +271,10 @@ final class BattleMonitor: ObservableObject {
         loading = true
         defer { loading = false }
         do {
-            let new = try await MinisterioProvider().battle()
+            let provider = MinisterioProvider()
+            let provs = try await provider.provinces()
+            provinces = provs
+            let new = provider.battle(from: provs)
             if notify && !lastByScope.isEmpty {
                 var changes: [BattleItem] = []
                 for it in new {
@@ -297,6 +302,11 @@ final class BattleMonitor: ObservableObject {
     }
 
     /// Escaneo en segundo plano durante el escrutinio (como mucho cada 2,5 minutos).
+    /// Recarga si los datos tienen más de `maxAge` segundos (pantallas de mapa y pendientes).
+    func refreshIfStale(maxAge: TimeInterval = 60) async {
+        if Date().timeIntervalSince(lastScan) > maxAge || provinces.isEmpty { await scan(notify: false) }
+    }
+
     func maybeScan(snapshot: ElectionSnapshot, settings: AppSettings) async {
         guard settings.provider == .ministerio, settings.battleAlerts,
               snapshot.parties.contains(where: { $0.votes > 0 }),
