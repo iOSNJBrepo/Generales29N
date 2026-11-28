@@ -9,6 +9,26 @@ struct ContentView: View {
     @State private var tab = 0
 
     var body: some View {
+        Group {
+            if #available(iOS 26.0, *) {
+                tabs
+                    .tabBarMinimizeBehavior(.onScrollDown)
+                    .tabViewBottomAccessory { MiniStatusBar() }
+            } else {
+                tabs
+            }
+        }
+        .onChange(of: settings.chamber) { _, _ in store.contextChanged() }
+        .onChange(of: settings.scope) { _, _ in store.contextChanged() }
+        .onChange(of: settings.provider) { _, _ in store.contextChanged() }
+        .onChange(of: scenePhase) { _, phase in store.handle(phase) }
+        .onAppear {
+            store.handle(.active)
+            if settings.remotePushEnabled { UIApplication.shared.registerForRemoteNotifications() }
+        }
+    }
+
+    private var tabs: some View {
         TabView(selection: $tab) {
             MainResultsTab()
                 .tabItem { Label("Resultados", systemImage: "chart.bar.fill") }
@@ -25,14 +45,6 @@ struct ContentView: View {
             SettingsView(inTab: true)
                 .tabItem { Label("Ajustes", systemImage: "gearshape") }
                 .tag(4)
-        }
-        .onChange(of: settings.chamber) { _, _ in store.contextChanged() }
-        .onChange(of: settings.scope) { _, _ in store.contextChanged() }
-        .onChange(of: settings.provider) { _, _ in store.contextChanged() }
-        .onChange(of: scenePhase) { _, phase in store.handle(phase) }
-        .onAppear {
-            store.handle(.active)
-            if settings.remotePushEnabled { UIApplication.shared.registerForRemoteNotifications() }
         }
     }
 }
@@ -65,8 +77,10 @@ struct MainResultsTab: View {
                             Spacer()
                             Image(systemName: "chevron.up.chevron.down").font(.caption)
                         }
-                        .padding(12)
-                        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12))
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                        .contentShape(Capsule())
+                        .glassCapsule()
                     }
                     .buttonStyle(.plain)
 
@@ -206,10 +220,67 @@ struct ResultsView: View {
 struct Card<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View {
-        content
-            .padding(14)
-            .frame(maxWidth: .infinity)
-            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
+        if #available(iOS 26.0, *) {
+            content
+                .padding(16)
+                .frame(maxWidth: .infinity)
+                .glassEffect(.regular, in: .rect(cornerRadius: 26))
+        } else {
+            content
+                .padding(14)
+                .frame(maxWidth: .infinity)
+                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
+        }
+    }
+}
+
+extension View {
+    /// Vidrio interactivo en iOS 26; material fino en versiones anteriores.
+    @ViewBuilder func glassCapsule() -> some View {
+        if #available(iOS 26.0, *) {
+            self.glassEffect(.regular.interactive(), in: .capsule)
+        } else {
+            self.background(.thinMaterial, in: Capsule())
+        }
+    }
+
+    @ViewBuilder func prominentGlassButton(tint: Color) -> some View {
+        if #available(iOS 26.0, *) {
+            self.buttonStyle(.glassProminent).tint(tint)
+        } else {
+            self.buttonStyle(.borderedProminent).tint(tint)
+        }
+    }
+}
+
+/// Resumen compacto que acompaña a la barra de pestañas (iOS 26).
+struct MiniStatusBar: View {
+    @EnvironmentObject var store: ElectionStore
+    @EnvironmentObject var settings: AppSettings
+
+    var body: some View {
+        if let s = store.snapshot {
+            HStack(spacing: 10) {
+                Text(s.isPreResults ? (s.turnoutPct.map { "Part. \(Fmt.pct($0, decimals: 1))" } ?? s.chamber.title)
+                                    : "\(Fmt.pct(s.countedPct, decimals: 1))")
+                    .font(.subheadline.bold()).monospacedDigit()
+                if !s.isPreResults {
+                    ForEach(Array(s.sortedParties.prefix(3))) { p in
+                        HStack(spacing: 3) {
+                            Circle().fill(Color(hex: p.colorHex ?? PartyColors.hex(for: p.acronym))).frame(width: 7, height: 7)
+                            Text("\(p.acronym) \(p.seats)").font(.caption.bold()).lineLimit(1)
+                        }
+                    }
+                } else {
+                    Text(s.scopeName).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                Text(s.updatedAt, style: .time).font(.caption2).foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 14)
+        } else {
+            Text("Elecciones 29N").font(.subheadline.bold())
+        }
     }
 }
 
@@ -397,8 +468,7 @@ struct LiveActivityCard: View {
                 } label: {
                     Text(live.isActive ? "Detener" : "Iniciar Actividad en directo").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(live.isActive ? Color.red : Color.accentColor)
+                .prominentGlassButton(tint: live.isActive ? Color.red : Color.accentColor)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }

@@ -32,10 +32,15 @@ enum Hemicycle {
     /// Reparte los escaños en filas concéntricas y los ordena de izquierda a derecha por ángulo.
     static func layout(total: Int, in size: CGSize) -> Layout {
         guard total > 0, size.width > 0, size.height > 0 else { return Layout(points: [], dotRadius: 0) }
-        let rows = max(2, Int((Double(total) / 6).squareRoot().rounded()))
-        let outer0 = min(size.width / 2, size.height)
+        // ~10 filas para 350 escaños, como el hemiciclo real
+        let rows = max(2, Int((Double(total) / 3.5).squareRoot().rounded()))
+        let outer0 = min(size.width / 2, size.height) * 0.97
         let inner0 = outer0 * 0.36
-        let dot = (outer0 - inner0) / CGFloat(rows) * 0.42
+        // Separación radial y separación media a lo largo de cada fila
+        let radialGap = (outer0 - inner0) / CGFloat(rows - 1)
+        let meanR = (outer0 + inner0) / 2
+        let arcGap = .pi * meanR * CGFloat(rows) / CGFloat(max(total - rows, 1))
+        let dot = min(radialGap, arcGap) * 0.40
         let outer = outer0 - dot
         let inner = inner0
         let center = CGPoint(x: size.width / 2, y: size.height - dot)
