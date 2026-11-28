@@ -19,9 +19,12 @@ struct ContentView: View {
             PactsView()
                 .tabItem { Label("Pactos", systemImage: "person.3.sequence.fill") }
                 .tag(2)
+            PressView()
+                .tabItem { Label("Directo", systemImage: "video.fill") }
+                .tag(3)
             SettingsView(inTab: true)
                 .tabItem { Label("Ajustes", systemImage: "gearshape") }
-                .tag(3)
+                .tag(4)
         }
         .onChange(of: settings.chamber) { _, _ in store.contextChanged() }
         .onChange(of: settings.scope) { _, _ in store.contextChanged() }
@@ -167,6 +170,21 @@ struct ResultsView: View {
                         }
                     }
                 }
+            }
+
+            if !snapshot.candidates.isEmpty {
+                CandidatesCard(s: snapshot)
+            } else if snapshot.chamber == .senado && !snapshot.parties.isEmpty {
+                Card {
+                    Label("Elige una provincia en Territorios para ver los candidatos al Senado y sus votos.",
+                          systemImage: "person.text.rectangle")
+                        .font(.subheadline)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+
+            if !pre && !snapshot.parties.isEmpty {
+                CompareCard(s: snapshot)
             }
 
             TurnoutCard(s: snapshot)

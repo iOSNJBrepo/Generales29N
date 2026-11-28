@@ -42,6 +42,7 @@ final class AppSettings: ObservableObject {
     /// Siglas (en mayúsculas) de las formaciones favoritas.
     @Published var favorites: [String] { didSet { d.set(favorites, forKey: "favorites") } }
     @Published var favoriteAlerts: Bool { didSet { d.set(favoriteAlerts, forKey: "favoriteAlerts") } }
+    @Published var battleAlerts: Bool { didSet { d.set(battleAlerts, forKey: "battleAlerts") } }
     /// Formaciones marcadas en el simulador de pactos.
     @Published var pactKeys: [String] { didSet { d.set(pactKeys, forKey: "pactKeys") } }
 
@@ -77,6 +78,7 @@ final class AppSettings: ObservableObject {
         simulationStart = d.object(forKey: "simulationStart") as? Double ?? Date().timeIntervalSince1970
         favorites = d.stringArray(forKey: "favorites") ?? []
         favoriteAlerts = d.object(forKey: "favoriteAlerts") as? Bool ?? true
+        battleAlerts = d.object(forKey: "battleAlerts") as? Bool ?? false
         pactKeys = d.stringArray(forKey: "pactKeys") ?? []
     }
 

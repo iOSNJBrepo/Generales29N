@@ -25,6 +25,17 @@ struct PartyResult: Codable, Hashable, Identifiable {
     var key: String { acronym.uppercased() }
 }
 
+struct CandidateResult: Codable, Hashable, Identifiable {
+    var id: String
+    var name: String
+    var party: String
+    var colorHex: String?
+    var votes: Int
+    var pct: Double
+    var elected: Bool
+    var order: Int
+}
+
 struct TurnoutPoint: Codable, Hashable, Identifiable {
     var id: String { label }
     var label: String
@@ -59,6 +70,8 @@ struct ElectionSnapshot: Codable, Equatable {
     var isSimulation: Bool
     /// Formaciones que concurrieron en 2023 y no se presentan ahora (solo datos de 2023).
     var previousOnly: [PartyResult] = []
+    /// Candidatos (Senado: voto a personas).
+    var candidates: [CandidateResult] = []
 
     var sortedParties: [PartyResult] {
         parties.sorted {

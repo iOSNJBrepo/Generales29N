@@ -12,6 +12,15 @@ struct TerritoriesView: View {
         NavigationStack {
             List {
                 Section { ChamberPicker() }
+                if settings.provider == .ministerio {
+                    Section {
+                        NavigationLink {
+                            BattleView()
+                        } label: {
+                            Label("Batalla por el último escaño", systemImage: "flag.checkered.2.crossed")
+                        }
+                    }
+                }
                 if let sections {
                     ForEach(sections) { sec in
                         let items = sec.scopes.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) }

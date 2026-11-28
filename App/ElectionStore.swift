@@ -60,6 +60,8 @@ final class ElectionStore: ObservableObject {
             if sameContext {
                 await NotificationManager.shared.maybeNotify(old: old, new: new, settings: settings)
             }
+            let s = settings
+            Task { await BattleMonitor.shared.maybeScan(snapshot: new, settings: s) }
         } catch ProviderError.rateLimited(let seconds) {
             backoffUntil = Date().addingTimeInterval(Double(seconds))
             error = ProviderError.rateLimited(seconds).errorDescription

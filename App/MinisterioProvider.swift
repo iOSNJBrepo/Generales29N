@@ -408,6 +408,33 @@ struct MinisterioProvider: ElectionProvider {
                 r.group = info?.agrupacion
                 snap.parties.append(r)
             }
+            // Candidatos (Senado)
+            var cands = esc["candidaturas"] as? [[String: Any]] ?? []
+            if cands.isEmpty {
+                for p in esc["partidos"] as? [[String: Any]] ?? [] {
+                    cands += p["candidatos"] as? [[String: Any]] ?? []
+                }
+            }
+            for (i, c) in cands.enumerated() {
+                let name = [c["nombre"], c["apellido1"], c["apellido2"]]
+                    .compactMap { LJ.string($0) }
+                    .filter { !$0.isEmpty }
+                    .joined(separator: " ")
+                    .localizedCapitalized
+                guard !name.isEmpty else { continue }
+                let pc = LJ.string((c["partido"] as? [String: Any])?["codigo"]) ?? ""
+                let info = partyMap["\(elec)|\(convocatoria)|\(Int(pc) ?? -1)"]
+                snap.candidates.append(CandidateResult(
+                    id: LJ.string(c["codigo"]) ?? "\(i)",
+                    name: name,
+                    party: info?.siglas ?? pc,
+                    colorHex: info?.color,
+                    votes: Int(Self.pv(c["votos"], src) ?? 0),
+                    pct: Self.pv(c["porcentaje"], src) ?? 0,
+                    elected: LJ.bool(c["cargo"]) ?? false,
+                    order: LJ.int(c["orden"]) ?? i))
+            }
+
             if snap.seatsInScope == nil {
                 let parties = snap.parties
                 let sum = parties.reduce(0) { $0 + $1.seats }
@@ -448,5 +475,96 @@ struct MinisterioProvider: ElectionProvider {
                          nullVotes: nil, seatsInScope: nil, seatsOfficial: false, seatsNote: nil,
                          turnoutProgress: [], parties: [], updatedAt: Date(), fetchedAt: Date(),
                          source: attribution, isSimulation: false)
+    }
+}
+
+
+// MARK: - Batalla por el último escaño (Congreso, 52 circunscripciones)
+
+struct BattleItem: Identifiable, Hashable {
+    var id: String { scopeId }
+    let scopeId: String
+    let name: String
+    let seats: Int?
+    let counted: Double
+    let lastParty: String
+    let lastColor: String?
+    let chaser: String?
+    let chaserColor: String?
+    let votesMissing: Int?
+}
+
+struct PressVideo: Identifiable, Hashable {
+    let id: String
+    let title: String
+    let url: URL
+    let status: String
+    let start: String
+}
+
+struct PressInfo {
+    let live: URL?
+    let videos: [PressVideo]
+}
+
+extension MinisterioProvider {
+    func battle() async throws -> [BattleItem] {
+        let store = DifuStore.shared
+        let cfg = try await store.getConfig(maxAge: 30)
+        let src = LJ.string(cfg["source"]) ?? "pro"
+        let nomen = try await store.nomenclator(version: LJ.int(cfg["versionNomenclator"]) ?? 0)
+        guard let el = nomen.elections[2] else { throw DifuError.noElection }
+        let provs = el.scopes.filter { $0.l == 30 }
+        let partyMap = await store.parties(version: LJ.int(cfg["versionPartidosColor"]) ?? 0)
+        let order = await store.order(for: 2) ?? el.ord
+
+        var out: [BattleItem] = []
+        var start = 0
+        while start < provs.count {
+            let chunk = Array(provs[start..<min(start + 8, provs.count)])
+            start += 8
+            await withTaskGroup(of: BattleItem?.self) { group in
+                for p in chunk {
+                    group.addTask { await Self.battleItem(p, order: order, src: src, partyMap: partyMap) }
+                }
+                for await item in group { if let item { out.append(item) } }
+            }
+        }
+        return out.sorted { ($0.votesMissing ?? Int.max, $0.name) < ($1.votesMissing ?? Int.max, $1.name) }
+    }
+
+    static func battleItem(_ p: DifuScope, order: Int, src: String, partyMap: [String: DifuParty]) async -> BattleItem? {
+        guard let j = try? await DifuStore.shared.get("scope/data/getScopeData/\(p.c)/\(order)/2/1/0") as? [String: Any],
+              let sc = j["scope"] as? [String: Any],
+              let esc = sc["escrutinio"] as? [String: Any],
+              let ultimo = esc["partidoUltimoEscano"] as? [String: Any],
+              let code = LJ.string(ultimo["codigo"]) else { return nil }
+        let conv = LJ.string(sc["convocatoria"]) ?? "11-26"
+        let info = partyMap["2|\(conv)|\(Int(code) ?? -1)"]
+        let cerca = esc["partidoCercano"] as? [String: Any]
+        let code2 = cerca.flatMap { LJ.string($0["codigo"]) }
+        let info2 = code2.flatMap { partyMap["2|\(conv)|\(Int($0) ?? -1)"] }
+        return BattleItem(scopeId: p.c, name: p.n,
+                          seats: (pv(esc["cargosEleccion"], src) ?? pv(esc["cargos"], src)).map { Int($0) },
+                          counted: pv(esc["porcMesasEscrutadas"], src) ?? 0,
+                          lastParty: info?.siglas ?? code, lastColor: info?.color,
+                          chaser: info2?.siglas ?? code2, chaserColor: info2?.color,
+                          votesMissing: cerca.flatMap { LJ.int($0["votosFaltantes"]) })
+    }
+
+    func press() async throws -> PressInfo {
+        let cfg = try await DifuStore.shared.getConfig(maxAge: 60)
+        let press = cfg["press"] as? [String: Any] ?? [:]
+        let origin = LJ.string(press["origin"]) ?? DifuStore.hosts[0]
+        let live = LJ.string(press["liveUrl"]).flatMap { URL(string: $0) }
+        var videos: [PressVideo] = []
+        for v in press["videos"] as? [[String: Any]] ?? [] {
+            guard let path = LJ.string(v["path"]),
+                  let url = URL(string: path.hasPrefix("http") ? path : origin + path) else { continue }
+            let title = (v["title"] as? [String: Any])?["es"] as? String ?? LJ.string(v["id"]) ?? "Comparecencia"
+            videos.append(PressVideo(id: LJ.string(v["id"]) ?? path, title: title, url: url,
+                                     status: LJ.string(v["status"]) ?? "", start: LJ.string(v["startDate"]) ?? ""))
+        }
+        return PressInfo(live: live, videos: videos.sorted { $0.start > $1.start })
     }
 }

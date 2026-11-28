@@ -78,6 +78,7 @@ struct SettingsView: View {
                         ForEach([5, 10, 20, 25, 50], id: \.self) { Text("\($0) % escrutado").tag($0) }
                     }
                     Toggle("Avisar si cambia el reparto de escaños", isOn: $settings.notifySeatChanges)
+                    Toggle("Avisar si cambia un último escaño", isOn: $settings.battleAlerts)
                 } header: { Text("Notificaciones") }
 
                 Section {

@@ -38,7 +38,7 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSSupportsLiveActivities: true
         NSSupportsLiveActivitiesFrequentUpdates: true
-        UIBackgroundModes: [fetch, remote-notification]
+        UIBackgroundModes: [fetch, remote-notification, audio]
         BGTaskSchedulerPermittedIdentifiers: [es.elecciones.live.refresh]
         ITSAppUsesNonExemptEncryption: false
     settings:
