@@ -30,6 +30,11 @@ struct TerritoriesView: View {
                             Label("Proyección de escaños", systemImage: "chart.line.uptrend.xyaxis")
                         }
                         NavigationLink {
+                            SeatStakesView()
+                        } label: {
+                            Label("Dónde se juega el escaño", systemImage: "scope")
+                        }
+                        NavigationLink {
                             SeatChangesView()
                         } label: {
                             Label("Escaños que están cambiando", systemImage: "arrow.left.arrow.right")

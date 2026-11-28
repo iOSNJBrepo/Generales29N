@@ -202,6 +202,7 @@ struct ResultsView: View {
 
             if showMap {
                 ProjectionCard()
+                SeatStakesCard()
                 SeatChangesCard()
                 MapPreviewCard()
             }

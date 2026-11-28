@@ -538,6 +538,8 @@ struct ProvinceParty: Hashable {
     let seats: Int
     let previousPct: Double?
     let previousSeats: Int?
+    /// Agrupación (PSC, PSdeG… van con PSOE).
+    var group: String? = nil
 }
 
 /// Estado de una circunscripción del Congreso (mapa, lo que falta por escrutar y último escaño).
@@ -707,7 +709,8 @@ extension MinisterioProvider {
                                          pct: pv(x["porcentaje"], src) ?? 0,
                                          seats: Int(pv(x["cargos"], src) ?? 0),
                                          previousPct: cmp.flatMap { pv($0["porcentaje"], src) },
-                                         previousSeats: cmp.flatMap { pv($0["cargos"], src) }.map { Int($0) }))
+                                         previousSeats: cmp.flatMap { pv($0["cargos"], src) }.map { Int($0) },
+                                         group: i?.agrupacion))
         }
         parties.sort { ($0.votes, $0.seats, $0.previousPct ?? 0) > ($1.votes, $1.seats, $1.previousPct ?? 0) }
         let total = pv(sc["numMesas"], src).map { Int($0) }
