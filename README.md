@@ -34,8 +34,8 @@
 | Pestaña | Qué hay |
 |---|---|
 | **Resultados** | Hemiciclo del Congreso, escaños, votos y porcentaje de cada formación, participación por avances (14:00 y 18:00), % escrutado, abstención, voto en blanco y nulo frente a 2023, comparación con 2023, candidatos del Senado más votados y una **tarjeta para compartir** el resultado como imagen. Antes de que empiece el recuento ya salen todas las formaciones que se presentan. |
-| **Territorios** | España, comunidades, provincias (circunscripciones), voto exterior (CERA) y municipios, con el árbol territorial oficial. Incluye el **mapa de España** con el ganador de cada provincia (y el de 2023), **qué falta por escrutar** (mesas y escaños aún en juego) y la **batalla por el último escaño** de cada provincia: quién lo tiene, quién lo persigue y cuántos votos le faltan. |
-| **Pactos** | Simulador de mayorías: suma formaciones y comprueba si llegan a 176 escaños, con el hemiciclo resaltado. |
+| **Territorios** | España, comunidades, provincias (circunscripciones), voto exterior (CERA) y municipios, con el árbol territorial oficial. Incluye el **mapa de España** con el ganador de cada provincia (y el de 2023), **mapa del Senado** (senadores por provincia, con las islas agrupadas), **qué falta por escrutar** (mesas y escaños aún en juego), **escaños que están cambiando** (registro con hora), **proyección de escaños** al 100 % (estimación propia con d'Hondt) y la **batalla por el último escaño** de cada provincia: quién lo tiene, quién lo persigue y cuántos votos le faltan. |
+| **Pactos** | Simulador de mayorías (¿llegan a 176?) y **bloques** (izquierda, derecha, nacionalistas y otros) con clasificación editable. |
 | **Directo** | Señal en directo de la rueda de prensa oficial (con imagen en imagen) y vídeos publicados. |
 | **Ajustes** | Partidos favoritos, frecuencia de refresco y notificaciones, Actividad en directo, alertas de último escaño y explorador de la web oficial. |
 
