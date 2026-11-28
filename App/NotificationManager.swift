@@ -28,8 +28,25 @@ final class NotificationManager {
     /// Decide si toca notificar: como mucho cada `notifyMinutes`, salvo hitos
     /// (primeros datos, cruce de un múltiplo de `milestoneStep` %, cambio de escaños o escrutinio al 100 %).
     func maybeNotify(old: ElectionSnapshot?, new: ElectionSnapshot, settings: AppSettings) async {
-        guard settings.notificationsEnabled, !new.parties.isEmpty else { return }
+        guard settings.notificationsEnabled else { return }
         if let old, old.seq == new.seq { return }
+
+        // Nuevo avance de participación (fase de día)
+        if let last = new.turnoutProgress.last, new.turnoutProgress.count > (old?.turnoutProgress.count ?? 0) {
+            let content = UNMutableNotificationContent()
+            content.title = "\(new.chamber.title) · \(new.scopeName)"
+            content.subtitle = "Avance de participación \(last.label)"
+            var body = "Participación: \(Fmt.pct(last.pct))"
+            if let prev = last.previousPct, prev > 0 {
+                body += " (2023: \(Fmt.pct(prev)), \(Fmt.signed(last.pct - prev, decimals: 2)) puntos)"
+            }
+            content.body = body
+            content.sound = .default
+            content.threadIdentifier = "participacion"
+            try? await UNUserNotificationCenter.current().add(
+                UNNotificationRequest(identifier: "avance-\(last.label)-\(new.scopeName)", content: content, trigger: nil))
+        }
+        guard !new.parties.isEmpty else { return }
 
         let last = UserDefaults.standard.double(forKey: lastKey)
         let now = Date().timeIntervalSince1970

@@ -92,10 +92,15 @@ struct ResultsView: View {
 
             if snapshot.parties.isEmpty {
                 Card {
-                    Label(snapshot.phase == "embargo" ? "Datos en embargo hasta el cierre de los colegios." :
-                            "Aún no hay resultados de escrutinio para este ámbito.",
-                          systemImage: "clock")
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Label(snapshot.phase == "embargo" ? "Datos en embargo hasta el cierre de los colegios." :
+                                "El escrutinio empieza a las 20:00; los primeros resultados llegan hacia las 21:00.",
+                              systemImage: "clock")
+                        if let note = snapshot.seatsNote {
+                            Text(note).font(.subheadline.bold())
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             } else {
                 Card {
@@ -173,6 +178,9 @@ struct StatusCard: View {
                         Text("Actualizado").font(.caption).foregroundStyle(.secondary)
                         Text(s.updatedAt, style: .time).font(.headline).monospacedDigit()
                     }
+                }
+                if !s.phase.isEmpty {
+                    Label(s.phase, systemImage: "clock.badge.checkmark").font(.caption).foregroundStyle(.secondary)
                 }
                 ProgressView(value: min(100, s.countedPct), total: 100)
                 if let c = s.countedTables, let t = s.totalTables, t > 0 {

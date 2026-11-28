@@ -329,7 +329,7 @@ struct MinisterioProvider: ElectionProvider {
         }
 
         let sc = (root["scope"] as? [String: Any]) ?? root
-        var snap = Self.empty(chamber: chamber, scopeName: (sc["nombre"] as? String) ?? scopeName, seq: "")
+        var snap = Self.empty(chamber: chamber, scopeName: scopeName, seq: "")
         snap.phase = Self.phaseText(phaseNum, advance: advance, isOpen: isOpen)
         let censoNoche = Self.pv(sc["censoNoche"], src)
         let censoINE = Self.pv(sc["censoINE"], src)
@@ -341,7 +341,7 @@ struct MinisterioProvider: ElectionProvider {
         // --- Día: apertura de mesas y avances de participación
         if let av = (sc["avances"] as? [String: Any])?["avances"] as? [[String: Any]] {
             for a in av {
-                guard let p = Self.pv(a["participacion"], src) else { continue }
+                guard let p = Self.pv(a["participacion"], src), p > 0 else { continue }
                 let prev = (a["avancesAnt"] as? [[String: Any]])?.first.flatMap { Self.pv($0["participacion"], src) }
                 snap.turnoutProgress.append(TurnoutPoint(label: LJ.string(a["hora"]) ?? "Avance", pct: p, previousPct: prev))
             }
@@ -351,7 +351,7 @@ struct MinisterioProvider: ElectionProvider {
             }
             if let d = Self.pvString((sc["avances"] as? [String: Any])?["fecha"], src), let date = LJ.date(d) { snap.updatedAt = date }
         }
-        if let ap = sc["apertura"] as? [String: Any], let pct = Self.pv(ap["porcMesasAbiertas"], src) {
+        if let ap = sc["apertura"] as? [String: Any], let pct = Self.pv(ap["porcMesasAbiertas"], src), pct > 0 {
             snap.seatsNote = "Mesas constituidas: \(Fmt.pct(pct))"
             if snap.turnoutProgress.isEmpty, let d = Self.pvString(ap["fecha"], src), let date = LJ.date(d) { snap.updatedAt = date }
         }
@@ -409,7 +409,8 @@ struct MinisterioProvider: ElectionProvider {
         }
 
         snap.seatsOfficial = src == "def"
-        snap.seq = "\(cfgVersion)-\(envio)-\(Int(snap.countedPct * 100))"
+        let tp = snap.turnoutProgress.map { String(Int($0.pct * 100)) }.joined(separator: ",")
+        snap.seq = "\(cfgVersion)-\(envio)-\(Int(snap.countedPct * 100))-\(tp)"
         return snap
     }
 
