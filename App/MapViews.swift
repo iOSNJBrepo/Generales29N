@@ -118,11 +118,29 @@ struct LegendItem: Hashable {
 struct MapLegend: View {
     let provinces: [ProvinceStatus]
     let mode: MapMode
+    var chamber: Chamber = .congreso
 
-    var body: some View {
-        let groups = Dictionary(grouping: provinces.compactMap { $0.leader(mode) }, by: { $0.acronym })
+    private var groups: [LegendItem] {
+        if chamber == .senado {
+            // Senadores por formación
+            var acc: [String: LegendItem] = [:]
+            for p in provinces {
+                for x in p.parties {
+                    let n = mode == .now ? (p.hasVotes ? x.seats : 0) : (x.previousSeats ?? 0)
+                    guard n > 0 else { continue }
+                    let old = acc[x.acronym]?.count ?? 0
+                    acc[x.acronym] = LegendItem(acronym: x.acronym, color: x.color, count: old + n)
+                }
+            }
+            return acc.values.sorted { ($0.count, $1.acronym) > ($1.count, $0.acronym) }
+        }
+        return Dictionary(grouping: provinces.compactMap { $0.leader(mode) }, by: { $0.acronym })
             .map { LegendItem(acronym: $0.key, color: $0.value.first?.color, count: $0.value.count) }
             .sorted { ($0.count, $1.acronym) > ($1.count, $0.acronym) }
+    }
+
+    var body: some View {
+        let groups = self.groups
         if !groups.isEmpty {
             FlowRow(spacing: 8) {
                 ForEach(groups, id: \.acronym) { g in
@@ -172,13 +190,27 @@ struct FlowRow: Layout {
 // MARK: - Pantalla del mapa
 
 struct SpainMapView: View {
+    var chamber: Chamber = .congreso
     @StateObject private var monitor = BattleMonitor.shared
     @State private var mode: MapMode = .now
     @State private var selected: String?
     @State private var autoMode = true
 
+    private var provs: [ProvinceStatus] { chamber == .senado ? monitor.senate : monitor.provinces }
+    private var loading: Bool { chamber == .senado ? monitor.senateLoading : monitor.loading }
+    private var updated: Date? { chamber == .senado ? monitor.senateUpdated : monitor.updated }
+    private var errorText: String? { chamber == .senado ? monitor.senateError : monitor.error }
+
+    private func reload(force: Bool) async {
+        if chamber == .senado {
+            if force { await monitor.scanSenate() } else { await monitor.refreshSenateIfStale(maxAge: 60) }
+        } else {
+            if force { await monitor.scan(notify: false) } else { await monitor.refreshIfStale(maxAge: 60) }
+        }
+    }
+
     var body: some View {
-        let provs = monitor.provinces
+        let provs = self.provs
         let anyVotes = provs.contains { $0.hasVotes }
         ScrollView {
             VStack(spacing: 14) {
@@ -190,9 +222,11 @@ struct SpainMapView: View {
                 Card {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {
-                            Text(mode == .now ? "Ganador por provincia" : "Ganador en 2023").font(.headline)
+                            Text(chamber == .senado
+                                 ? (mode == .now ? "Más senadores por provincia" : "Más senadores en 2023")
+                                 : (mode == .now ? "Ganador por provincia" : "Ganador en 2023")).font(.headline)
                             Spacer()
-                            if monitor.loading { ProgressView() }
+                            if loading { ProgressView() }
                         }
                         GeometryReader { g in
                             SpainMapCanvas(provinces: provs, mode: mode, selected: selected)
@@ -205,7 +239,11 @@ struct SpainMapView: View {
                         }
                         .aspectRatio(SpainGeo.shared.width / max(SpainGeo.shared.height, 1), contentMode: .fit)
 
-                        MapLegend(provinces: provs, mode: mode)
+                        MapLegend(provinces: provs, mode: mode, chamber: chamber)
+                        if chamber == .senado {
+                            Text("La leyenda suma senadores electos por formación (208 de elección directa). En Baleares y Canarias se agrupan las islas.")
+                                .font(.caption2).foregroundStyle(.secondary)
+                        }
 
                         if mode == .now && !anyVotes {
                             Text("Todavía no hay votos escrutados. Cambia a 2023 para ver quién ganó cada provincia.")
@@ -221,24 +259,24 @@ struct SpainMapView: View {
                     ProvinceCard(p: p, mode: mode)
                 }
 
-                if let e = monitor.error, provs.isEmpty {
+                if let e = errorText, provs.isEmpty {
                     Label(e, systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(.orange)
                 }
-                if let u = monitor.updated {
-                    Text("Congreso · 52 circunscripciones · actualizado \(u.formatted(date: .omitted, time: .shortened))")
+                if let u = updated {
+                    Text("\(chamber.title) · actualizado \(u.formatted(date: .omitted, time: .shortened))")
                         .font(.caption2).foregroundStyle(.secondary)
                 }
             }
             .padding()
         }
-        .navigationTitle("Mapa de España")
+        .navigationTitle(chamber == .senado ? "Mapa del Senado" : "Mapa de España")
         .navigationBarTitleDisplayMode(.inline)
-        .overlay { if provs.isEmpty && monitor.loading { ProgressView("Cargando provincias…") } }
-        .refreshable { await monitor.scan(notify: false) }
+        .overlay { if provs.isEmpty && loading { ProgressView("Cargando provincias…") } }
+        .refreshable { await reload(force: true) }
         .task {
             while !Task.isCancelled {
-                await monitor.refreshIfStale(maxAge: 60)
-                if autoMode { mode = monitor.provinces.contains { $0.hasVotes } ? .now : .y2023 }
+                await reload(force: false)
+                if autoMode { mode = self.provs.contains { $0.hasVotes } ? .now : .y2023 }
                 try? await Task.sleep(nanoseconds: 60_000_000_000)
             }
         }
@@ -255,7 +293,9 @@ struct ProvinceCard: View {
                 HStack(alignment: .firstTextBaseline) {
                     Text(p.name).font(.headline)
                     Spacer()
-                    if let s = p.seats { Text("\(s) escaños").font(.caption).foregroundStyle(.secondary) }
+                    if let s = p.seats {
+                        Text("\(s) \(p.chamber == .senado ? "senadores" : "escaños")").font(.caption).foregroundStyle(.secondary)
+                    }
                 }
                 if mode == .now {
                     ProgressView(value: min(100, p.counted), total: 100)
@@ -277,6 +317,11 @@ struct ProvinceCard: View {
                         Text(Fmt.pct(pct)).font(.subheadline).monospacedDigit()
                         Text("\(seats)").font(.subheadline.bold()).monospacedDigit().frame(minWidth: 28, alignment: .trailing)
                     }
+                }
+                if mode == .now && !p.elected.isEmpty {
+                    Divider()
+                    Text("Elegidos").font(.caption.bold()).foregroundStyle(.secondary)
+                    ForEach(p.elected, id: \.self) { Text($0).font(.caption) }
                 }
                 NavigationLink {
                     ScopeDetailView(scope: p.scope)

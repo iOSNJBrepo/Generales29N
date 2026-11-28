@@ -166,15 +166,22 @@ struct ShareResultsSheet: View {
 
     @MainActor private func render() {
         let r = ImageRenderer(content: ShareCardView(s: snapshot, favorites: Set(favorites)))
-        r.scale = 3
+        r.scale = 2.7
         image = r.uiImage
     }
 }
 
-/// Imagen de 1080 × 1350 (formato 4:5, buena para redes y WhatsApp).
+/// Imagen de 1080 × 1350 (400 × 500 puntos a escala 2,7) (formato 4:5, buena para redes y WhatsApp).
 struct ShareCardView: View {
     let s: ElectionSnapshot
     let favorites: Set<String>
+
+    static func dateText(_ d: Date) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "es_ES")
+        f.dateFormat = "d 'de' MMMM, HH:mm"
+        return f.string(from: d)
+    }
 
     private static let bgTop = Color(red: 0.16, green: 0.12, blue: 0.42)
     private static let bgBottom = Color(red: 0.05, green: 0.04, blue: 0.14)
@@ -208,18 +215,18 @@ struct ShareCardView: View {
             if total >= 20 && !table.isEmpty {
                 VStack(spacing: 4) {
                     HemicycleView(parties: table, totalSeats: total)
-                        .frame(height: 150)
+                        .frame(height: 140)
                     Text("Mayoría absoluta: \(total / 2 + 1)")
                         .font(.system(size: 10, weight: .semibold)).foregroundStyle(Color.white.opacity(0.6))
                 }
             }
 
-            VStack(spacing: 6) {
+            VStack(spacing: 5) {
                 ForEach(rows) { p in
                     let color = Color(hex: p.colorHex ?? PartyColors.hex(for: p.acronym))
                     let pct = pre ? (p.previousPct ?? p.pct) : p.pct
                     HStack(spacing: 8) {
-                        RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 5, height: 22)
+                        RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 5, height: 20)
                         if favorites.contains(p.key) {
                             Image(systemName: "star.fill").font(.system(size: 9)).foregroundStyle(.yellow)
                         }
@@ -250,15 +257,16 @@ struct ShareCardView: View {
                     Text("Participación \(Fmt.pct(t))")
                 }
                 Spacer()
-                Text(s.updatedAt.formatted(date: .abbreviated, time: .shortened))
+                Text(Self.dateText(s.updatedAt))
             }
             .font(.system(size: 10, weight: .semibold))
             .foregroundStyle(Color.white.opacity(0.7))
             Text("Fuente: Ministerio del Interior · resultados provisionales · Elecciones 29N")
                 .font(.system(size: 8)).foregroundStyle(Color.white.opacity(0.45))
         }
-        .padding(20)
-        .frame(width: 360, height: 450)
+        .padding(22)
+        .frame(width: 400, height: 500, alignment: .top)
+        .clipped()
         .background(LinearGradient(colors: [Self.bgTop, Self.bgBottom], startPoint: .top, endPoint: .bottom))
         .environment(\.colorScheme, .dark)
     }

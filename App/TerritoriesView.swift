@@ -20,6 +20,21 @@ struct TerritoriesView: View {
                             Label("Mapa de España", systemImage: "map.fill")
                         }
                         NavigationLink {
+                            SpainMapView(chamber: .senado)
+                        } label: {
+                            Label("Mapa del Senado", systemImage: "building.columns.fill")
+                        }
+                        NavigationLink {
+                            ProjectionView()
+                        } label: {
+                            Label("Proyección de escaños", systemImage: "chart.line.uptrend.xyaxis")
+                        }
+                        NavigationLink {
+                            SeatChangesView()
+                        } label: {
+                            Label("Escaños que están cambiando", systemImage: "arrow.left.arrow.right")
+                        }
+                        NavigationLink {
                             PendingView()
                         } label: {
                             Label("Qué falta por escrutar", systemImage: "hourglass")
@@ -30,7 +45,7 @@ struct TerritoriesView: View {
                             Label("Batalla por el último escaño", systemImage: "flag.checkered.2.crossed")
                         }
                     } footer: {
-                        Text("Congreso, por circunscripciones.")
+                        Text("Por circunscripciones. Todo es del Congreso salvo el mapa del Senado.")
                     }
                 }
                 if let sections {

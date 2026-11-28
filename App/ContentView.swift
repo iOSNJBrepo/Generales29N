@@ -200,7 +200,11 @@ struct ResultsView: View {
                 }
             }
 
-            if showMap { MapPreviewCard() }
+            if showMap {
+                ProjectionCard()
+                SeatChangesCard()
+                MapPreviewCard()
+            }
 
             if !snapshot.candidates.isEmpty {
                 CandidatesCard(s: snapshot)

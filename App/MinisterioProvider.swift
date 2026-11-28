@@ -543,6 +543,7 @@ struct ProvinceParty: Hashable {
 /// Estado de una circunscripción del Congreso (mapa, lo que falta por escrutar y último escaño).
 struct ProvinceStatus: Identifiable, Hashable {
     var id: String { scopeId }
+    var chamber: Chamber = .congreso
     let scopeId: String
     let code: String
     let name: String
@@ -557,13 +558,23 @@ struct ProvinceStatus: Identifiable, Hashable {
     let chaser: String?
     let chaserColor: String?
     let votesMissing: Int?
+    /// Senado: candidatos elegidos ("Nombre · SIGLAS").
+    var elected: [String] = []
 
     var hasVotes: Bool { parties.contains { $0.votes > 0 } }
     var winner: ProvinceParty? {
-        hasVotes ? parties.max { ($0.votes, $0.seats) < ($1.votes, $1.seats) } : nil
+        guard hasVotes else { return nil }
+        if chamber == .senado {
+            return parties.max { ($0.seats, $0.votes) < ($1.seats, $1.votes) }
+        }
+        return parties.max { ($0.votes, $0.seats) < ($1.votes, $1.seats) }
     }
     var winner2023: ProvinceParty? {
-        parties.filter { ($0.previousPct ?? 0) > 0 }.max { ($0.previousPct ?? 0) < ($1.previousPct ?? 0) }
+        let list = parties.filter { ($0.previousPct ?? 0) > 0 || ($0.previousSeats ?? 0) > 0 }
+        if chamber == .senado {
+            return list.max { ($0.previousSeats ?? 0, $0.previousPct ?? 0) < ($1.previousSeats ?? 0, $1.previousPct ?? 0) }
+        }
+        return list.max { ($0.previousPct ?? 0) < ($1.previousPct ?? 0) }
     }
     var pendingTables: Int? {
         guard let t = totalTables else { return nil }
@@ -571,19 +582,95 @@ struct ProvinceStatus: Identifiable, Hashable {
         return Int((Double(t) * (100 - counted) / 100).rounded())
     }
     var scope: Scope { Scope(kind: .provincia, code: code, name: name, customPath: nil, remoteId: scopeId, level: 30) }
+
+    /// Une varias circunscripciones (islas del Senado) en su provincia.
+    static func merge(_ list: [ProvinceStatus], code: String, name: String) -> ProvinceStatus {
+        struct Acc { var color: String?; var votes = 0; var seats = 0; var prevSeats: Int?; var prevW = 0.0; var prevPct = 0.0 }
+        var acc: [String: Acc] = [:]
+        let totalVotes = Double(max(list.flatMap(\.parties).reduce(0) { $0 + $1.votes }, 1))
+        let totalCensus = Double(max(list.compactMap(\.census).reduce(0, +), 1))
+        for p in list {
+            let w = Double(p.census ?? 0) / totalCensus
+            for x in p.parties {
+                var a = acc[x.acronym] ?? Acc(color: x.color)
+                a.votes += x.votes
+                a.seats += x.seats
+                if let ps = x.previousSeats { a.prevSeats = (a.prevSeats ?? 0) + ps }
+                if let pp = x.previousPct { a.prevPct += pp * w; a.prevW += w }
+                acc[x.acronym] = a
+            }
+        }
+        let parties: [ProvinceParty] = acc.map { e in
+            ProvinceParty(acronym: e.key, color: e.value.color, votes: e.value.votes,
+                          pct: Double(e.value.votes) / totalVotes * 100, seats: e.value.seats,
+                          previousPct: e.value.prevW > 0 ? e.value.prevPct / e.value.prevW : nil,
+                          previousSeats: e.value.prevSeats)
+        }.sorted { ($0.seats, $0.votes) > ($1.seats, $1.votes) }
+        let tables = list.compactMap(\.totalTables).reduce(0, +)
+        let counted = tables > 0
+            ? list.reduce(0.0) { $0 + $1.counted * Double($1.totalTables ?? 0) } / Double(tables)
+            : list.map(\.counted).reduce(0, +) / Double(max(list.count, 1))
+        let seats = list.compactMap(\.seats).reduce(0, +)
+        var m = ProvinceStatus(scopeId: list.first?.scopeId ?? code, code: code, name: name,
+                               seats: seats > 0 ? seats : nil, counted: counted,
+                               countedTables: nil, totalTables: tables > 0 ? tables : nil,
+                               census: list.compactMap(\.census).reduce(0, +), parties: parties,
+                               lastParty: nil, lastColor: nil, chaser: nil, chaserColor: nil, votesMissing: nil)
+        m.chamber = .senado
+        m.elected = list.flatMap(\.elected)
+        return m
+    }
 }
 
 extension MinisterioProvider {
     /// Las 52 circunscripciones del Congreso (getScopeData de noche, en tandas de 8).
-    func provinces() async throws -> [ProvinceStatus] {
+    func provinces(chamber: Chamber = .congreso) async throws -> [ProvinceStatus] {
         let store = DifuStore.shared
         let cfg = try await store.getConfig(maxAge: 30)
         let src = LJ.string(cfg["source"]) ?? "pro"
         let nomen = try await store.nomenclator(version: LJ.int(cfg["versionNomenclator"]) ?? 0)
-        guard let el = nomen.elections[2] else { throw DifuError.noElection }
-        let provs = el.scopes.filter { $0.l == 30 }
+        let elec = Self.elec(chamber)
+        guard let el = nomen.elections[elec] else { throw DifuError.noElection }
         let partyMap = await store.parties(version: LJ.int(cfg["versionPartidosColor"]) ?? 0)
-        let order = await store.order(for: 2) ?? el.ord
+        let order = await store.order(for: elec) ?? el.ord
+        let provs = el.scopes.filter { $0.l == 30 }
+        let islands: [(scope: DifuScope, province: String)] = chamber == .senado
+            ? el.scopes.compactMap { s in
+                guard s.l > 30, !s.children.isEmpty, let prov = Self.islandProvince(s.n) else { return nil }
+                return (s, prov)
+            }
+            : []
+        var out = try await Self.statuses(provs, elec: elec, order: order, src: src, partyMap: partyMap)
+        out = out.map { var x = $0; x.chamber = chamber; return x }
+        if chamber == .senado && !islands.isEmpty {
+            // Baleares y Canarias eligen senadores por isla: se agrupan en su provincia
+            for code in ["07", "35", "38"] {
+                let own = out.first { $0.code == code }
+                let ownSeats = own.map { $0.parties.reduce(0) { $0 + $1.seats + ($1.previousSeats ?? 0) } } ?? 0
+                guard own == nil || ownSeats == 0 else { continue }
+                let isl = islands.filter { $0.province == code }.map(\.scope)
+                guard !isl.isEmpty,
+                      let st = try? await Self.statuses(isl, elec: elec, order: order, src: src, partyMap: partyMap),
+                      !st.isEmpty else { continue }
+                let name = own?.name ?? (code == "07" ? "Illes Balears" : code == "35" ? "Las Palmas" : "Santa Cruz de Tenerife")
+                out.removeAll { $0.code == code }
+                out.append(ProvinceStatus.merge(st, code: code, name: name))
+            }
+        }
+        if out.isEmpty { throw DifuError.http(403) }
+        return out.sorted { $0.name.localizedCompare($1.name) == .orderedAscending }
+    }
+
+    static func islandProvince(_ name: String) -> String? {
+        let n = LJ.norm(name)
+        for k in ["mallorca", "menorca", "eivissa", "ibiza", "formentera"] where n.hasPrefix(k) { return "07" }
+        for k in ["grancanaria", "fuerteventura", "lanzarote"] where n.hasPrefix(k) { return "35" }
+        for k in ["tenerife", "lapalma", "lagomera", "gomera", "elhierro", "hierro"] where n.hasPrefix(k) { return "38" }
+        return nil
+    }
+
+    static func statuses(_ provs: [DifuScope], elec: Int, order: Int, src: String,
+                         partyMap: [String: DifuParty]) async throws -> [ProvinceStatus] {
 
         var out: [ProvinceStatus] = []
         var start = 0
@@ -592,23 +679,22 @@ extension MinisterioProvider {
             start += 8
             await withTaskGroup(of: ProvinceStatus?.self) { group in
                 for p in chunk {
-                    group.addTask { await Self.provinceStatus(p, order: order, src: src, partyMap: partyMap) }
+                    group.addTask { await Self.provinceStatus(p, elec: elec, order: order, src: src, partyMap: partyMap) }
                 }
                 for await item in group { if let item { out.append(item) } }
             }
         }
-        if out.isEmpty { throw DifuError.http(403) }
-        return out.sorted { $0.name.localizedCompare($1.name) == .orderedAscending }
+        return out
     }
 
-    static func provinceStatus(_ p: DifuScope, order: Int, src: String, partyMap: [String: DifuParty]) async -> ProvinceStatus? {
-        guard let j = try? await DifuStore.shared.get("scope/data/getScopeData/\(p.c)/\(order)/2/1/0") as? [String: Any] else { return nil }
+    static func provinceStatus(_ p: DifuScope, elec: Int = 2, order: Int, src: String, partyMap: [String: DifuParty]) async -> ProvinceStatus? {
+        guard let j = try? await DifuStore.shared.get("scope/data/getScopeData/\(p.c)/\(order)/\(elec)/1/0") as? [String: Any] else { return nil }
         let sc = (j["scope"] as? [String: Any]) ?? j
         let esc = sc["escrutinio"] as? [String: Any] ?? [:]
         let conv = LJ.string(sc["convocatoria"]) ?? "11-26"
         func info(_ code: String?, _ c: String? = nil) -> DifuParty? {
             let cv = c ?? conv
-            return code.flatMap { partyMap["2|\(cv)|\(Int($0) ?? -1)"] }
+            return code.flatMap { partyMap["\(elec)|\(cv)|\(Int($0) ?? -1)"] }
         }
         var parties: [ProvinceParty] = []
         for x in esc["partidos"] as? [[String: Any]] ?? [] {
@@ -634,7 +720,19 @@ extension MinisterioProvider {
         let code2 = cerca.flatMap { LJ.string($0["codigo"]) }
         let seats = (pv(esc["cargosEleccion"], src) ?? pv(esc["cargos"], src)).map { Int($0) }
         let seats2023 = parties.compactMap(\.previousSeats).reduce(0, +)
-        return ProvinceStatus(scopeId: p.c, code: p.co, name: p.n,
+        var cands = esc["candidaturas"] as? [[String: Any]] ?? []
+        if cands.isEmpty {
+            for x in esc["partidos"] as? [[String: Any]] ?? [] { cands += x["candidatos"] as? [[String: Any]] ?? [] }
+        }
+        let elected: [String] = cands.compactMap { c in
+            guard LJ.bool(c["cargo"]) == true else { return nil }
+            let name = [c["nombre"], c["apellido1"], c["apellido2"]].compactMap { LJ.string($0) }
+                .filter { !$0.isEmpty }.joined(separator: " ").localizedCapitalized
+            guard !name.isEmpty else { return nil }
+            let pc = LJ.string((c["partido"] as? [String: Any])?["codigo"])
+            return name + (info(pc).map { " · \($0.siglas)" } ?? "")
+        }
+        var status = ProvinceStatus(scopeId: p.c, code: p.co, name: p.n,
                               seats: (seats ?? 0) > 0 ? seats : (seats2023 > 0 ? seats2023 : nil),
                               counted: counted, countedTables: countedTables, totalTables: total,
                               census: (pv(sc["censoNoche"], src) ?? pv(sc["censoINE"], src)).map { Int($0) },
@@ -642,6 +740,8 @@ extension MinisterioProvider {
                               lastParty: lastCode.map { info($0)?.siglas ?? $0 }, lastColor: info(lastCode)?.color,
                               chaser: code2.map { info($0)?.siglas ?? $0 }, chaserColor: info(code2)?.color,
                               votesMissing: cerca.flatMap { LJ.int($0["votosFaltantes"]) })
+        status.elected = elected
+        return status
     }
 
     func battle(from provinces: [ProvinceStatus]) -> [BattleItem] {

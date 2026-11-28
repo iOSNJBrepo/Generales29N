@@ -260,6 +260,15 @@ final class BattleMonitor: ObservableObject {
     @Published private(set) var items: [BattleItem] = []
     /// Las 52 circunscripciones (mapa y lo que falta por escrutar).
     @Published private(set) var provinces: [ProvinceStatus] = []
+    /// Senado por provincias (mapa del Senado).
+    @Published private(set) var senate: [ProvinceStatus] = []
+    @Published private(set) var senateUpdated: Date?
+    @Published private(set) var senateLoading = false
+    @Published var senateError: String?
+    /// Registro de escaños que cambian de manos durante el escrutinio.
+    @Published private(set) var changes: [SeatChange] = SeatChange.load()
+    private var lastSeats: [String: [String: Int]] = [:]
+    private var lastSenateScan = Date.distantPast
     @Published private(set) var updated: Date?
     @Published private(set) var loading = false
     @Published var error: String?
@@ -273,6 +282,7 @@ final class BattleMonitor: ObservableObject {
         do {
             let provider = MinisterioProvider()
             let provs = try await provider.provinces()
+            recordChanges(provs)
             provinces = provs
             let new = provider.battle(from: provs)
             if notify && !lastByScope.isEmpty {
@@ -302,16 +312,68 @@ final class BattleMonitor: ObservableObject {
     }
 
     /// Escaneo en segundo plano durante el escrutinio (como mucho cada 2,5 minutos).
+    private func recordChanges(_ provs: [ProvinceStatus]) {
+        var new: [SeatChange] = []
+        for p in provs {
+            var now: [String: Int] = [:]
+            for x in p.parties where x.seats > 0 { now[x.acronym, default: 0] += x.seats }
+            if let before = lastSeats[p.scopeId], before.values.reduce(0, +) > 0, before != now {
+                let colors = Dictionary(p.parties.map { ($0.acronym, $0.color) }, uniquingKeysWith: { a, _ in a })
+                var gained: [SeatChange.Delta] = []
+                var lost: [SeatChange.Delta] = []
+                for k in Set(before.keys).union(now.keys) {
+                    let d = (now[k] ?? 0) - (before[k] ?? 0)
+                    let color = colors[k] ?? nil
+                    if d > 0 { gained.append(.init(acronym: k, color: color, n: d)) }
+                    if d < 0 { lost.append(.init(acronym: k, color: color, n: -d)) }
+                }
+                if !gained.isEmpty || !lost.isEmpty {
+                    new.append(SeatChange(id: UUID(), date: Date(), province: p.name, scopeId: p.scopeId,
+                                          counted: p.counted, gained: gained, lost: lost))
+                }
+            }
+            lastSeats[p.scopeId] = now
+        }
+        if !new.isEmpty {
+            changes = Array((new + changes).prefix(400))
+            SeatChange.save(changes)
+        }
+    }
+
+    func clearChanges() {
+        changes = []
+        SeatChange.save([])
+    }
+
+    func scanSenate() async {
+        guard !senateLoading else { return }
+        senateLoading = true
+        defer { senateLoading = false }
+        do {
+            senate = try await MinisterioProvider().provinces(chamber: .senado)
+            senateUpdated = Date()
+            lastSenateScan = Date()
+            senateError = nil
+        } catch {
+            senateError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+
+    func refreshSenateIfStale(maxAge: TimeInterval = 60) async {
+        if Date().timeIntervalSince(lastSenateScan) > maxAge || senate.isEmpty { await scanSenate() }
+    }
+
     /// Recarga si los datos tienen más de `maxAge` segundos (pantallas de mapa y pendientes).
     func refreshIfStale(maxAge: TimeInterval = 60) async {
         if Date().timeIntervalSince(lastScan) > maxAge || provinces.isEmpty { await scan(notify: false) }
     }
 
     func maybeScan(snapshot: ElectionSnapshot, settings: AppSettings) async {
-        guard settings.provider == .ministerio, settings.battleAlerts,
+        // También alimenta el registro de cambios de escaño y la proyección
+        guard settings.provider == .ministerio,
               snapshot.parties.contains(where: { $0.votes > 0 }),
-              Date().timeIntervalSince(lastScan) > 150 else { return }
-        await scan(notify: true)
+              Date().timeIntervalSince(lastScan) > 120 else { return }
+        await scan(notify: settings.battleAlerts)
     }
 }
 

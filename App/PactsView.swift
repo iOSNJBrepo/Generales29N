@@ -17,6 +17,12 @@ struct PactsView: View {
     private var majority: Int { total / 2 + 1 }
     private var selected: [PartyResult] { table.filter { settings.pactKeys.contains($0.key) } }
     private var sum: Int { selected.reduce(0) { $0 + $1.seats } }
+    /// Formaciones con escaño ahora o en 2023 (para editar los bloques).
+    private var blocParties: [PartyResult] {
+        guard let s = snapshot else { return [] }
+        var seen = Set<String>()
+        return (s.seatsTable(use2023: false) + s.seatsTable(use2023: true)).filter { seen.insert($0.key).inserted }
+    }
 
     var body: some View {
         NavigationStack {
@@ -35,6 +41,17 @@ struct PactsView: View {
 
                 Section {
                     PactSummary(sum: sum, majority: majority, total: total, parties: selected)
+                }
+
+                if let s = snapshot, !table.isEmpty {
+                    Section {
+                        BlocsCard(snapshot: s, use2023: use2023 || forced2023)
+                        NavigationLink("Cambiar qué formación va en cada bloque") {
+                            BlocEditView(parties: blocParties)
+                        }
+                    } header: {
+                        Text("Bloques")
+                    }
                 }
 
                 Section("Formaciones con escaño") {

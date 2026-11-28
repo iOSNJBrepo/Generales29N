@@ -45,6 +45,8 @@ final class AppSettings: ObservableObject {
     @Published var battleAlerts: Bool { didSet { d.set(battleAlerts, forKey: "battleAlerts") } }
     /// Formaciones marcadas en el simulador de pactos.
     @Published var pactKeys: [String] { didSet { d.set(pactKeys, forKey: "pactKeys") } }
+    /// Bloque elegido a mano para algunas formaciones (siglas → izquierda/derecha/otros).
+    @Published var blocOverrides: [String: String] { didSet { d.set(blocOverrides, forKey: "blocOverrides") } }
 
     func isFavorite(_ p: PartyResult) -> Bool { favorites.contains(p.key) }
 
@@ -80,6 +82,7 @@ final class AppSettings: ObservableObject {
         favoriteAlerts = d.object(forKey: "favoriteAlerts") as? Bool ?? true
         battleAlerts = d.object(forKey: "battleAlerts") as? Bool ?? false
         pactKeys = d.stringArray(forKey: "pactKeys") ?? []
+        blocOverrides = d.dictionary(forKey: "blocOverrides") as? [String: String] ?? [:]
     }
 
     func restartSimulation() { simulationStart = Date().timeIntervalSince1970 }
