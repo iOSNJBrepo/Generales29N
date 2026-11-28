@@ -8,6 +8,8 @@ struct CompactParty: Codable, Hashable {
     var s: Int      // escaños
     var p: Double   // % de voto
     var c: String   // color hex
+    var d: Int? = nil      // escaños respecto a 2023
+    var dp: Double? = nil  // puntos de voto respecto a 2023
 }
 
 struct ElectionActivityAttributes: ActivityAttributes {
@@ -18,6 +20,9 @@ struct ElectionActivityAttributes: ActivityAttributes {
         var seats: Int           // escaños en juego en el ámbito
         var parties: [CompactParty]
         var sim: Bool            // datos de simulación
+        var f: String? = nil     // formación destacada (siglas); nil = la primera
+        var m: String? = nil     // qué mostrar: auto, seats, pct, both
+        var t: String? = nil     // a la derecha de la isla: counted, turnout, rival
     }
 
     var title: String    // "Congreso · España"
@@ -25,23 +30,31 @@ struct ElectionActivityAttributes: ActivityAttributes {
 }
 
 extension ElectionSnapshot {
-    func activityState(favorites: [String] = []) -> ElectionActivityAttributes.ContentState {
+    func activityState(favorites: [String] = [], focus: String? = nil, metric: String? = nil,
+                       trailing: String? = nil) -> ElectionActivityAttributes.ContentState {
         var chosen = Array(sortedParties.prefix(6))
-        for f in favorites where !chosen.contains(where: { $0.key == f }) {
+        let wanted = (focus.map { [$0.uppercased()] } ?? []) + favorites
+        for f in wanted where !chosen.contains(where: { $0.key == f }) {
             if let p = sortedParties.first(where: { $0.key == f }) {
                 if chosen.count >= 6 { chosen.removeLast() }
                 chosen.append(p)
             }
         }
-        let top = chosen.map {
-            CompactParty(a: $0.acronym, s: $0.seats, p: $0.pct, c: $0.colorHex ?? PartyColors.hex(for: $0.acronym))
+        let top = chosen.map { x in
+            CompactParty(a: x.acronym, s: x.seats, p: x.pct, c: x.colorHex ?? PartyColors.hex(for: x.acronym),
+                         d: x.previousSeats.map { x.seats - $0 },
+                         dp: x.previousPct.map { x.pct - $0 })
         }
+        let focusAcr = focus.flatMap { f in chosen.first { $0.key == f.uppercased() }?.acronym }
         return .init(counted: countedPct,
                      turnout: turnoutPct,
                      updated: updatedAt.timeIntervalSince1970,
                      seats: totalSeatsForDisplay,
                      parties: Array(top),
-                     sim: isSimulation)
+                     sim: isSimulation,
+                     f: focusAcr,
+                     m: metric,
+                     t: trailing)
     }
 
     var activityTitle: String { "\(chamber.title) · \(scopeName)" }

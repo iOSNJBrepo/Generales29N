@@ -46,6 +46,10 @@ final class AppSettings: ObservableObject {
     /// Formaciones marcadas en el simulador de pactos.
     @Published var pactKeys: [String] { didSet { d.set(pactKeys, forKey: "pactKeys") } }
     /// Bloque elegido a mano para algunas formaciones (siglas → izquierda/derecha/otros).
+    /// Dynamic Island: formación destacada ("" = la primera), qué mostrar y qué va a la derecha.
+    @Published var islandParty: String { didSet { d.set(islandParty, forKey: "islandParty") } }
+    @Published var islandMetric: String { didSet { d.set(islandMetric, forKey: "islandMetric") } }
+    @Published var islandTrailing: String { didSet { d.set(islandTrailing, forKey: "islandTrailing") } }
     @Published var blocOverrides: [String: String] { didSet { d.set(blocOverrides, forKey: "blocOverrides") } }
 
     func isFavorite(_ p: PartyResult) -> Bool { favorites.contains(p.key) }
@@ -82,6 +86,9 @@ final class AppSettings: ObservableObject {
         favoriteAlerts = d.object(forKey: "favoriteAlerts") as? Bool ?? true
         battleAlerts = d.object(forKey: "battleAlerts") as? Bool ?? false
         pactKeys = d.stringArray(forKey: "pactKeys") ?? []
+        islandParty = d.string(forKey: "islandParty") ?? ""
+        islandMetric = d.string(forKey: "islandMetric") ?? IslandMetric.auto.rawValue
+        islandTrailing = d.string(forKey: "islandTrailing") ?? IslandTrailing.counted.rawValue
         blocOverrides = d.dictionary(forKey: "blocOverrides") as? [String: String] ?? [:]
     }
 

@@ -19,16 +19,16 @@ struct ElectionLiveActivity: Widget {
             let st = context.state
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("Escrutado").font(.caption2).foregroundStyle(.secondary)
-                        Text(pctShort(st.counted)).font(.title3.bold()).monospacedDigit()
-                    }
-                    .padding(.leading, 4)
+                    IslandFocusView(st: st)
+                        .padding(.leading, 4)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     VStack(alignment: .trailing, spacing: 0) {
-                        Text("Mayoría").font(.caption2).foregroundStyle(.secondary)
-                        Text("\(context.attributes.majority)").font(.title3.bold()).monospacedDigit()
+                        Text("Escrutado").font(.caption2).foregroundStyle(.secondary)
+                        Text(pctShort(st.counted)).font(.title3.bold()).monospacedDigit()
+                        if let t = st.turnout {
+                            Text("Part. \(pctShort(t))").font(.caption2).foregroundStyle(.secondary)
+                        }
                     }
                     .padding(.trailing, 4)
                 }
@@ -37,34 +37,25 @@ struct ElectionLiveActivity: Widget {
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(spacing: 6) {
-                        PartiesRow(parties: Array(st.parties.prefix(5)))
+                        PartiesRow(parties: Array(st.parties.prefix(5)), metric: st.metric, focus: st.focusParty?.a)
                         CompactSeatBar(parties: st.parties, total: st.seats, majority: context.attributes.majority)
                             .frame(height: 8)
+                        Text("Mayoría absoluta: \(context.attributes.majority)")
+                            .font(.system(size: 9)).foregroundStyle(.secondary)
                     }
                 }
             } compactLeading: {
-                if let p = st.parties.first {
-                    HStack(spacing: 4) {
-                        Circle().fill(Color(hex: p.c)).frame(width: 8, height: 8)
-                        Text(st.parties.contains { $0.s > 0 } ? "\(p.a) \(p.s)" : p.a)
-                            .font(.caption2.bold()).lineLimit(1)
-                    }
-                } else {
-                    Image(systemName: "checkmark.seal")
-                }
+                IslandCompactLeading(st: st)
             } compactTrailing: {
-                Text("\(Int(st.counted))%").font(.caption2.bold()).monospacedDigit()
+                IslandCompactTrailing(st: st)
             } minimal: {
-                Text("\(Int(st.counted))").font(.caption2.bold())
+                IslandMinimal(st: st)
             }
-            .keylineTint(Color(hex: st.parties.first?.c))
+            .keylineTint(Color(hex: st.focusParty?.c))
         }
     }
 }
 
-private func pctShort(_ v: Double) -> String {
-    String(format: "%.1f %%", v).replacingOccurrences(of: ".", with: ",")
-}
 
 struct LockScreenView: View {
     let attributes: ElectionActivityAttributes
@@ -91,34 +82,12 @@ struct LockScreenView: View {
                     }
                 }
                 .frame(width: 92, alignment: .leading)
-                PartiesRow(parties: Array(state.parties.prefix(5)))
+                PartiesRow(parties: Array(state.parties.prefix(5)), metric: state.metric, focus: state.focusParty?.a)
             }
             CompactSeatBar(parties: state.parties, total: state.seats, majority: attributes.majority)
                 .frame(height: 8)
         }
         .padding(14)
-    }
-}
-
-struct PartiesRow: View {
-    let parties: [CompactParty]
-
-    var body: some View {
-        let showSeats = parties.contains { $0.s > 0 }
-        HStack(spacing: 6) {
-            ForEach(parties, id: \.a) { p in
-                VStack(spacing: 1) {
-                    RoundedRectangle(cornerRadius: 2).fill(Color(hex: p.c)).frame(height: 3)
-                    Text(p.a).font(.system(size: 10, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.6)
-                        .foregroundStyle(.white.opacity(0.85))
-                    Text(showSeats ? "\(p.s)" : pctShort(p.p))
-                        .font(.system(size: showSeats ? 17 : 12, weight: .bold, design: .rounded))
-                        .monospacedDigit().foregroundStyle(.white)
-                        .lineLimit(1).minimumScaleFactor(0.6)
-                }
-                .frame(maxWidth: .infinity)
-            }
-        }
     }
 }
 

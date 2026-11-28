@@ -82,6 +82,7 @@ struct SettingsView: View {
                 } header: { Text("Notificaciones") }
 
                 Section {
+                    NavigationLink("Personalizar la Dynamic Island") { IslandOptionsView() }
                     Toggle("Reanudar automáticamente", isOn: $settings.autoLiveActivity)
                     if !live.enabledBySystem {
                         Text("Activa «Actividades en directo» para esta app en Ajustes de iOS.").font(.caption).foregroundStyle(.orange)

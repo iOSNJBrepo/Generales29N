@@ -445,6 +445,12 @@ struct LiveActivityCard: View {
                                    : "Sigue el escrutinio desde la pantalla de bloqueo y la Dynamic Island.")
                     .font(.caption).foregroundStyle(.secondary)
                 if let e = live.lastError { Text(e).font(.caption).foregroundStyle(.red) }
+                NavigationLink {
+                    IslandOptionsView()
+                } label: {
+                    Label("Personalizar: partido, escaños o porcentaje", systemImage: "slider.horizontal.3")
+                        .font(.subheadline)
+                }
                 Button {
                     Task {
                         if live.isActive {

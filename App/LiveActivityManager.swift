@@ -26,7 +26,12 @@ final class LiveActivityManager: ObservableObject {
 
     private func content(for s: ElectionSnapshot) -> ActivityContent<ElectionActivityAttributes.ContentState> {
         // Si en 20 minutos no llega nada nuevo, iOS la marca como desactualizada
-        ActivityContent(state: s.activityState(favorites: UserDefaults.standard.stringArray(forKey: "favorites") ?? []),
+        let d = UserDefaults.standard
+        let focus = d.string(forKey: "islandParty") ?? ""
+        return ActivityContent(state: s.activityState(favorites: d.stringArray(forKey: "favorites") ?? [],
+                                                      focus: focus.isEmpty ? nil : focus,
+                                                      metric: d.string(forKey: "islandMetric"),
+                                                      trailing: d.string(forKey: "islandTrailing")),
                         staleDate: Date().addingTimeInterval(20 * 60),
                         relevanceScore: 100)
     }
