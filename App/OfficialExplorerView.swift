@@ -13,7 +13,7 @@ struct CapturedRequest: Identifiable, Hashable {
     let at = Date()
 
     var looksLikeData: Bool {
-        contentType.contains("json") || url.contains(".json") || snippet.hasPrefix("{") || snippet.hasPrefix("[")
+        url.hasPrefix("discovery:") || contentType.contains("json") || url.contains(".json") || snippet.hasPrefix("{") || snippet.hasPrefix("[")
     }
 }
 
@@ -33,13 +33,17 @@ final class ExplorerModel: NSObject, ObservableObject, WKScriptMessageHandler, W
       if (window.__capHook) return; window.__capHook = true;
       function send(url, status, ct, text){
         try {
+          var u = String(url);
+          var full = /backend-difu|discovery:/.test(u);
           window.webkit.messageHandlers.capture.postMessage({
-            url: String(url), status: status|0, ct: String(ct||''),
-            len: (text||'').length, snippet: String(text||'').slice(0, 6000)
+            url: u, status: status|0, ct: String(ct||''),
+            len: (text||'').length, snippet: String(text||'').slice(0, full ? 400000 : 6000)
           });
         } catch(e){}
       }
+      window.__capSend = send;
       var of = window.fetch;
+      window.__origFetch = of ? of.bind(window) : null;
       if (of) {
         window.fetch = function(input, init){
           var u = (typeof input === 'string') ? input : (input && input.url) || '';
@@ -67,6 +71,52 @@ final class ExplorerModel: NSObject, ObservableObject, WKScriptMessageHandler, W
     })();
     """
 
+    /// Lee el código JavaScript de la web y extrae las rutas de su backend.
+    static let discovery = """
+    return await (async function(){
+      var send = window.__capSend || function(){};
+      var res = performance.getEntriesByType('resource').map(function(e){ return e.name; });
+      var scripts = Array.prototype.map.call(document.scripts, function(s){ return s.src; }).filter(Boolean);
+      res.forEach(function(r){ if (/\\.m?js(\\?|$)/.test(r) && scripts.indexOf(r) < 0) scripts.push(r); });
+      var found = {};
+      var reA = /["'`]([^"'`\\s]{0,160}(?:backend-difu|difu\\/|\\/web\\/get|\\.json)[^"'`\\s]{0,160})["'`]/g;
+      var reB = /["'`]((?:get|load|fetch)[A-Z][A-Za-z0-9]{2,60})["'`]/g;
+      for (var i = 0; i < scripts.length; i++) {
+        try {
+          var t = await (await window.__origFetch(scripts[i])).text();
+          var m;
+          while ((m = reA.exec(t))) found[m[1]] = 1;
+          while ((m = reB.exec(t))) found[m[1]] = 1;
+          var ctx = [];
+          ['backend-difu', 'getConfig', 'numeroDeAvance'].forEach(function(term){
+            var idx = 0;
+            while ((idx = t.indexOf(term, idx)) >= 0 && ctx.length < 80) {
+              ctx.push(term + ' » ' + t.slice(Math.max(0, idx - 300), idx + 500).replace(/\\s+/g, ' '));
+              idx += term.length;
+            }
+          });
+          if (ctx.length) found['__CONTEXTO ' + scripts[i] + '__\\n' + ctx.join('\\n---\\n')] = 1;
+        } catch(e) { found['ERROR ' + scripts[i] + ': ' + e] = 1; }
+      }
+      send('discovery://endpoints', 200, 'text/plain',
+        'SCRIPTS:\\n' + scripts.join('\\n') +
+        '\\n\\nRECURSOS:\\n' + res.join('\\n') +
+        '\\n\\nRUTAS:\\n' + Object.keys(found).sort().join('\\n'));
+      return scripts.length;
+    })();
+    """
+
+    weak var webView: WKWebView?
+    @Published var analyzing = false
+
+    func analyzeCode() {
+        guard let wv = webView else { return }
+        analyzing = true
+        wv.callAsyncJavaScript(Self.discovery, arguments: [:], in: nil, in: .page) { [weak self] _ in
+            Task { @MainActor in self?.analyzing = false }
+        }
+    }
+
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard let d = message.body as? [String: Any], let url = d["url"] as? String else { return }
         let snippet = d["snippet"] as? String ?? ""
@@ -85,6 +135,9 @@ final class ExplorerModel: NSObject, ObservableObject, WKScriptMessageHandler, W
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         pageTitle = webView.title ?? ""
         currentURL = webView.url?.absoluteString ?? ""
+        if !requests.contains(where: { $0.url.hasPrefix("discovery:") }) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.analyzeCode() }
+        }
     }
 
     var visible: [CapturedRequest] { onlyData ? requests.filter(\.looksLikeData) : requests }
@@ -98,7 +151,11 @@ final class ExplorerModel: NSObject, ObservableObject, WKScriptMessageHandler, W
             let r = items[0]
             lines.append("• \(r.status) \(r.contentType) \(r.length) bytes")
             lines.append("  \(url)")
-            if r.looksLikeData { lines.append("  " + String(r.snippet.prefix(1500)).replacingOccurrences(of: "\n", with: " ")) }
+            if url.hasPrefix("discovery:") || url.contains("backend-difu") {
+                lines.append(r.snippet)
+            } else if r.looksLikeData && !url.contains("firebaseinstallations") {
+                lines.append("  " + String(r.snippet.prefix(1500)).replacingOccurrences(of: "\n", with: " "))
+            }
             lines.append("")
         }
         return lines.joined(separator: "\n")
@@ -117,6 +174,7 @@ struct ExplorerWebView: UIViewRepresentable {
         cfg.websiteDataStore = .default()
         let wv = WKWebView(frame: .zero, configuration: cfg)
         wv.navigationDelegate = model
+        model.webView = wv
         wv.allowsBackForwardNavigationGestures = true
         wv.load(URLRequest(url: ExplorerModel.startURL))
         return wv
@@ -147,6 +205,10 @@ struct OfficialExplorerView: View {
                     List {
                         Section {
                             Toggle("Solo datos (JSON)", isOn: $model.onlyData)
+                            Button(model.analyzing ? "Analizando código…" : "Analizar código de la web (rutas del backend)") {
+                                model.analyzeCode()
+                            }
+                            .disabled(model.analyzing)
                             Button(copied ? "¡Copiado!" : "Copiar informe completo") {
                                 UIPasteboard.general.string = model.report()
                                 copied = true
@@ -191,6 +253,9 @@ struct CapturedDetail: View {
                     settings.provider = .oficial
                     dismiss()
                 }
+            }
+            Section {
+                Button("Copiar respuesta completa") { UIPasteboard.general.string = r.snippet }
             }
             Section("Respuesta (\(r.length) bytes)") {
                 Text(r.snippet).font(.caption2.monospaced()).textSelection(.enabled)
