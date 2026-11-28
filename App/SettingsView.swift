@@ -17,6 +17,9 @@ struct SettingsView: View {
                         ForEach(ProviderKind.allCases) { Text($0.title).tag($0) }
                     }
                     switch settings.provider {
+                    case .ministerio:
+                        Text("Lee directamente el backend de resultados.29neleccionesgenerales.com, igual que la web oficial: constitución de mesas, avances de participación y escrutinio de Congreso y Senado, por ámbito. Sin claves. Solo funciona con conexión desde España.")
+                            .font(.caption).foregroundStyle(.secondary)
                     case .generales29n:
                         SecureField("Clave de API (X-Api-Key)", text: $settings.apiKey)
                             .textInputAutocapitalization(.never).autocorrectionDisabled()

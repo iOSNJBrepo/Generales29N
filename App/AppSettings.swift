@@ -2,12 +2,13 @@ import Foundation
 import SwiftUI
 
 enum ProviderKind: String, CaseIterable, Identifiable {
-    case generales29n, oficial, simulacion
+    case ministerio, generales29n, oficial, simulacion
 
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .generales29n: return "Interior · API Generales29N"
+        case .ministerio: return "Ministerio del Interior (web oficial)"
+        case .generales29n: return "API Generales29N"
         case .oficial: return "URL propia (experimental)"
         case .simulacion: return "Simulación (pruebas)"
         }
@@ -40,7 +41,7 @@ final class AppSettings: ObservableObject {
     @Published var simulationStart: Double { didSet { d.set(simulationStart, forKey: "simulationStart") } }
 
     init() {
-        provider = ProviderKind(rawValue: d.string(forKey: "provider") ?? "") ?? .simulacion
+        provider = ProviderKind(rawValue: d.string(forKey: "provider") ?? "") ?? .ministerio
         apiKey = d.string(forKey: "apiKey") ?? ""
         useSimulacro = d.object(forKey: "useSimulacro") as? Bool ?? false
         officialTemplate = d.string(forKey: "officialTemplate") ?? ""
@@ -52,6 +53,11 @@ final class AppSettings: ObservableObject {
         }
         foregroundSeconds = d.object(forKey: "foregroundSeconds") as? Int ?? 30
         notifyMinutes = d.object(forKey: "notifyMinutes") as? Int ?? 5
+        if d.object(forKey: "migratedToMinisterio") == nil {
+            d.set(true, forKey: "migratedToMinisterio")
+            provider = .ministerio
+            d.set(ProviderKind.ministerio.rawValue, forKey: "provider")
+        }
         milestoneStep = d.object(forKey: "milestoneStep") as? Int ?? 10
         notificationsEnabled = d.object(forKey: "notificationsEnabled") as? Bool ?? false
         notifySeatChanges = d.object(forKey: "notifySeatChanges") as? Bool ?? false

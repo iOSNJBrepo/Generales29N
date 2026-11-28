@@ -131,35 +131,31 @@ final class ExplorerModel: NSObject, ObservableObject, WKScriptMessageHandler, W
       var nom = await get('/nomenclator/getNomenclator');
       out.push('== getNomenclator ' + nom.status + ' (' + nom.text.length + ' bytes)');
       out.push('ESQUEMA: ' + JSON.stringify(shape(nom.json, 0)));
-      out.push('INICIO: ' + nom.text.slice(0, 12000));
+      out.push('INICIO: ' + nom.text.slice(0, 3000));
       var par = await get('/nomenclator/getPartidosColorAgrup');
       out.push('\\n== getPartidosColorAgrup ' + par.status + ' (' + par.text.length + ' bytes)');
       out.push('ESQUEMA: ' + JSON.stringify(shape(par.json, 0)));
       out.push('INICIO: ' + par.text.slice(0, 8000));
-      // Busca identificadores de ámbito en el nomenclátor
-      var ids = [];
-      (function walk(v, d){
-        if (d > 6 || ids.length > 6 || !v || typeof v !== 'object') return;
-        if (!Array.isArray(v)) {
-          ['scopeId','id','codigo','code','idAmbito'].forEach(function(k){ if (v[k] != null && ids.indexOf(String(v[k])) < 0 && ids.length < 6) ids.push(String(v[k])); });
-        }
-        (Array.isArray(v) ? v.slice(0, 3) : Object.keys(v).map(function(k){ return v[k]; })).forEach(function(c){ walk(c, d + 1); });
-      })(nom.json, 0);
-      if (ids.indexOf('0') < 0) ids.unshift('0');
-      out.push('\\n== IDS candidatos: ' + ids.join(', '));
-      var tries = 0;
-      for (var a = 0; a < Math.min(ids.length, 3); a++) {
-        for (var ec of [2, 3, 1]) {
+      var root = null, prov = null;
+      try { root = nom.json.amb[0].ambitos[0]; prov = nom.json.amb[0].ambitos.find(function(x){ return x.l === 30; }); } catch(e){}
+      var ids = [root && root.c, prov && prov.c].filter(Boolean);
+      out.push('\\n== IDS: ' + ids.join(', '));
+      for (var ec of [2, 3]) {
+        var h = await get('/scope/data/getHome/' + ec);
+        out.push('-- getHome/' + ec + ' → ' + h.status + ' ' + h.text.length + 'b ' + h.text.slice(0, h.status === 200 ? 6000 : 200).replace(/\\s+/g, ' '));
+      }
+      for (var a = 0; a < ids.length; a++) {
+        for (var ec2 of [2, 3]) {
           for (var mo of [0, 1]) {
-            for (var ord of [0, 1]) {
-              if (tries++ > 30) break;
-              var path = '/scope/data/getScopeData/' + encodeURIComponent(ids[a]) + '/' + ord + '/' + ec + '/' + mo + '/0';
+            for (var ord of [1, 0]) {
+              var path = '/scope/data/getScopeData/' + ids[a] + '/' + ord + '/' + ec2 + '/' + mo + '/0';
               var r = await get(path);
-              out.push('-- ' + path + ' → ' + r.status + ' ' + r.text.length + 'b ' + r.text.slice(0, r.status === 200 ? 4000 : 300).replace(/\\s+/g, ' '));
+              out.push('-- ' + path + ' → ' + r.status + ' ' + r.text.length + 'b ' + r.text.slice(0, r.status === 200 ? 4000 : 160).replace(/\\s+/g, ' '));
             }
           }
         }
       }
+      var tries = ids.length * 8 + 2;
       send('discovery://probe', 200, 'text/plain', out.join('\\n'));
       return tries;
     })();

@@ -26,6 +26,7 @@ final class ElectionStore: ObservableObject {
 
     func makeProvider() -> ElectionProvider {
         switch settings.provider {
+        case .ministerio: return MinisterioProvider()
         case .generales29n: return Generales29NProvider(apiKey: settings.apiKey, simulacro: settings.useSimulacro)
         case .oficial: return TemplateProvider(template: settings.officialTemplate)
         case .simulacion: return SimulationProvider(start: settings.simulationStart)

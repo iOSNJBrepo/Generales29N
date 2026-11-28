@@ -10,8 +10,11 @@ struct Scope: Hashable, Identifiable, Codable {
     var name: String
     /// Para municipios: ruta relativa que da el índice de la fuente.
     var customPath: String? = nil
+    /// Identificador del ámbito en el backend oficial (campo "c" del nomenclátor).
+    var remoteId: String? = nil
+    var level: Int? = nil
 
-    var id: String { kind.rawValue + ":" + code }
+    var id: String { remoteId ?? (kind.rawValue + ":" + code) }
 
     /// Ruta del fichero de ámbito, relativa a la base de la publicación.
     var path: String {

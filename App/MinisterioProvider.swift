@@ -1,0 +1,433 @@
+import Foundation
+
+// MARK: - Fuente oficial: backend-difu de resultados.29neleccionesgenerales.com
+//
+// getConfig            → versión, fase (0 mesas, 1 participación, 2 escrutinio), avance, polling
+// getNomenclator       → ámbitos por elección (elec 2 Congreso, 3 Senado) con id hexadecimal "c"
+// getPartidosColorAgrup→ catálogo de candidaturas (siglas, color, agrupación) por convocatoria
+// getScopeData/{c}/{order}/{elec}/{momento}/0 → datos de un ámbito (momento 0 día, 1 noche)
+// getHome/{elec}       → resumen nacional
+// Las cifras vienen como {"pro": valor, "def": valor}.
+
+struct DifuScope: Codable, Hashable {
+    var i: Int
+    var c: String
+    var co: String
+    var n: String
+    var l: Int
+    var children: [Int: [Int]]
+    var parents: [Int: [Int]]
+}
+
+struct DifuElection: Codable {
+    var elec: Int
+    var ord: Int
+    var name: String
+    var levelOrder: [Int]
+    var scopes: [DifuScope]
+
+    var root: DifuScope? { scopes.first { $0.l == 1 } ?? scopes.first }
+}
+
+struct DifuNomenclator: Codable {
+    var version: Int
+    var levels: [Int: String]
+    var elections: [Int: DifuElection]
+}
+
+struct DifuParty {
+    var siglas: String
+    var nombre: String
+    var color: String?
+    var agrupacion: String?
+}
+
+enum DifuError: LocalizedError {
+    case http(Int), format(String), noElection
+    var errorDescription: String? {
+        switch self {
+        case .http(let c): return c == 403 ? "La web oficial todavía no publica estos datos." : "Error de la web oficial (HTTP \(c))."
+        case .format(let m): return "Formato inesperado de la web oficial: \(m)"
+        case .noElection: return "La web oficial no tiene esta elección en su nomenclátor."
+        }
+    }
+}
+
+actor DifuStore {
+    static let shared = DifuStore()
+
+    static let hosts = ["https://resultados.29neleccionesgenerales.com", "https://resultados.29neleccionesgenerales.es"]
+    private var host = hosts[0]
+
+    private var config: (at: Date, json: [String: Any])?
+    private var nomen: DifuNomenclator?
+    private var catalog: (version: Int, map: [String: DifuParty])?
+    private var workingOrder: [Int: Int] = [:]
+
+    private static let session: URLSession = {
+        let c = URLSessionConfiguration.default
+        c.requestCachePolicy = .reloadIgnoringLocalCacheData
+        c.timeoutIntervalForRequest = 25
+        c.timeoutIntervalForResource = 180
+        return URLSession(configuration: c)
+    }()
+
+    func get(_ path: String) async throws -> Any {
+        var lastError: Error = DifuError.http(0)
+        for h in [host] + Self.hosts.filter({ $0 != host }) {
+            guard let url = URL(string: h + "/backend-difu/" + path) else { continue }
+            var req = URLRequest(url: url)
+            req.setValue("application/json", forHTTPHeaderField: "Accept")
+            req.setValue(h + "/", forHTTPHeaderField: "Referer")
+            req.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
+            do {
+                let (data, resp) = try await Self.session.data(for: req)
+                let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+                guard (200..<300).contains(code) else {
+                    lastError = DifuError.http(code)
+                    if code == 403 || code == 404 { throw lastError } // mismo resultado en el otro dominio
+                    continue
+                }
+                host = h
+                return try JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
+            } catch let e as DifuError {
+                throw e
+            } catch {
+                lastError = error
+            }
+        }
+        throw lastError
+    }
+
+    // MARK: Config
+
+    func getConfig(maxAge: TimeInterval = 10) async throws -> [String: Any] {
+        if let c = config, Date().timeIntervalSince(c.at) < maxAge { return c.json }
+        guard let j = try await get("web/getConfig") as? [String: Any] else { throw DifuError.format("getConfig") }
+        config = (Date(), j)
+        return j
+    }
+
+    // MARK: Nomenclátor (15 MB: se cachea en disco por versión)
+
+    private var nomenURL: URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("difu-nomenclator.json")
+    }
+
+    func nomenclator(version: Int) async throws -> DifuNomenclator {
+        if let n = nomen, n.version == version || version == 0 { return n }
+        if let data = try? Data(contentsOf: nomenURL),
+           let n = try? JSONDecoder().decode(DifuNomenclator.self, from: data),
+           n.version == version || version == 0 {
+            nomen = n
+            return n
+        }
+        let raw = try await get("nomenclator/getNomenclator")
+        let n = try Self.parseNomenclator(raw)
+        nomen = n
+        if let data = try? JSONEncoder().encode(n) { try? data.write(to: nomenURL, options: .atomic) }
+        return n
+    }
+
+    static func parseNomenclator(_ raw: Any) throws -> DifuNomenclator {
+        guard let root = raw as? [String: Any] else { throw DifuError.format("nomenclátor") }
+        var levels: [Int: String] = [:]
+        for l in root["levels"] as? [[String: Any]] ?? [] {
+            if let v = LJ.int(l["l"]), let n = l["n"] as? String { levels[v] = n }
+        }
+        var meta: [Int: (ord: Int, name: String, order: [Int])] = [:]
+        for e in root["elec"] as? [[String: Any]] ?? [] {
+            if let el = LJ.int(e["elec"]) {
+                meta[el] = (LJ.int(e["ord"]) ?? 1, e["n"] as? String ?? "", (e["ordAmb"] as? [Any] ?? []).compactMap { LJ.int($0) })
+            }
+        }
+        var elections: [Int: DifuElection] = [:]
+        for e in root["amb"] as? [[String: Any]] ?? [] {
+            guard let el = LJ.int(e["elec"]) else { continue }
+            var scopes: [DifuScope] = []
+            for a in e["ambitos"] as? [[String: Any]] ?? [] {
+                func rel(_ key: String) -> [Int: [Int]] {
+                    var out: [Int: [Int]] = [:]
+                    for h in a[key] as? [[String: Any]] ?? [] {
+                        if let lv = LJ.int(h["l"]) { out[lv] = (h["p"] as? [Any] ?? []).compactMap { LJ.int($0) } }
+                    }
+                    return out
+                }
+                scopes.append(DifuScope(i: LJ.int(a["i"]) ?? scopes.count,
+                                        c: LJ.string(a["c"]) ?? "",
+                                        co: LJ.string(a["co"]) ?? "",
+                                        n: a["n"] as? String ?? "?",
+                                        l: LJ.int(a["l"]) ?? 0,
+                                        children: rel("h"),
+                                        parents: rel("p")))
+            }
+            let m = meta[el]
+            elections[el] = DifuElection(elec: el, ord: m?.ord ?? LJ.int(e["ord"]) ?? 1,
+                                         name: m?.name ?? "", levelOrder: m?.order ?? [], scopes: scopes)
+        }
+        guard !elections.isEmpty else { throw DifuError.format("nomenclátor sin elecciones") }
+        return DifuNomenclator(version: LJ.int(root["ver"]) ?? 0, levels: levels, elections: elections)
+    }
+
+    // MARK: Catálogo de candidaturas
+
+    func parties(version: Int) async -> [String: DifuParty] {
+        if let c = catalog, c.version == version, !c.map.isEmpty { return c.map }
+        var map: [String: DifuParty] = [:]
+        if let root = try? await get("nomenclator/getPartidosColorAgrup") as? [String: Any] {
+            for e in root["elecciones"] as? [[String: Any]] ?? [] {
+                let el = LJ.int(e["eleccion"]) ?? 0
+                for (conv, v) in e["convocatoria"] as? [String: Any] ?? [:] {
+                    for (code, p) in (v as? [String: Any])?["partidos"] as? [String: Any] ?? [:] {
+                        guard let p = p as? [String: Any] else { continue }
+                        map["\(el)|\(conv)|\(Int(code) ?? -1)"] = DifuParty(
+                            siglas: p["siglas"] as? String ?? code,
+                            nombre: p["nombre"] as? String ?? "",
+                            color: p["color"] as? String,
+                            agrupacion: LJ.string(p["agrupacion"]))
+                    }
+                }
+            }
+        }
+        catalog = (version, map)
+        return map
+    }
+
+    func order(for elec: Int) -> Int? { workingOrder[elec] }
+    func setOrder(_ o: Int, for elec: Int) { workingOrder[elec] = o }
+}
+
+struct MinisterioProvider: ElectionProvider {
+    static let attribution = "Fuente: Ministerio del Interior · resultados.29neleccionesgenerales.com"
+
+    static func elec(_ c: Chamber) -> Int { c == .congreso ? 2 : 3 }
+
+    /// Elige el valor según la fuente (provisional/definitivo).
+    static func pv(_ any: Any?, _ src: String) -> Double? {
+        if let d = any as? [String: Any] {
+            for k in [src, "pro", "def"] { if let v = num(d[k]) { return v } }
+            return d.values.compactMap { num($0) }.first
+        }
+        return num(any)
+    }
+
+    static func pvString(_ any: Any?, _ src: String) -> String? {
+        if let d = any as? [String: Any] { return (d[src] ?? d["pro"] ?? d["def"]).flatMap { LJ.string($0) } }
+        return LJ.string(any)
+    }
+
+    private static func num(_ any: Any?) -> Double? {
+        if any is [String: Any] { return nil }
+        return LJ.double(any)
+    }
+
+    // MARK: Ámbitos
+
+    static func resolve(_ scope: Scope, in el: DifuElection) -> DifuScope? {
+        if let id = scope.remoteId, let s = el.scopes.first(where: { $0.c == id }) { return s }
+        switch scope.kind {
+        case .nacional:
+            return el.root
+        case .provincia:
+            return el.scopes.first { $0.l == 30 && $0.co == scope.code }
+                ?? el.scopes.first { $0.l == 30 && LJ.norm($0.n) == LJ.norm(scope.name) }
+        case .ccaa:
+            let target = LJ.norm(scope.name)
+            return el.scopes.first { $0.l == 20 && (LJ.norm($0.n).contains(target) || target.contains(LJ.norm($0.n))) }
+        default:
+            return el.scopes.first { LJ.norm($0.n) == LJ.norm(scope.name) }
+        }
+    }
+
+    static func makeScope(_ s: DifuScope, levels: [Int: String]) -> Scope {
+        let kind: Scope.Kind
+        switch s.l {
+        case 1: kind = .nacional
+        case 20: kind = .ccaa
+        case 30: kind = .provincia
+        default: kind = .municipio
+        }
+        return Scope(kind: kind, code: s.co, name: s.n, customPath: nil, remoteId: s.c, level: s.l)
+    }
+
+    /// Árbol para el selector: secciones por nivel (solo niveles pequeños) + hijos bajo demanda.
+    func scopeSections(chamber: Chamber) async throws -> [(title: String, scopes: [Scope])] {
+        let store = DifuStore.shared
+        let cfg = try await store.getConfig(maxAge: 300)
+        let n = try await store.nomenclator(version: LJ.int(cfg["versionNomenclator"]) ?? 0)
+        guard let el = n.elections[Self.elec(chamber)] else { throw DifuError.noElection }
+        var levels = el.levelOrder.isEmpty ? Array(Set(el.scopes.map(\.l))).sorted() : el.levelOrder
+        levels = levels.filter { lv in el.scopes.filter { $0.l == lv }.count <= 150 }
+        return levels.map { lv in
+            let list = el.scopes.filter { $0.l == lv }.map { Self.makeScope($0, levels: n.levels) }
+            let sorted = lv == 1 ? list : list.sorted { $0.name.localizedCompare($1.name) == .orderedAscending }
+            return (n.levels[lv]?.capitalized ?? "Nivel \(lv)", sorted)
+        }
+    }
+
+    func children(of scope: Scope, chamber: Chamber) async throws -> [Scope] {
+        let store = DifuStore.shared
+        let cfg = try await store.getConfig(maxAge: 300)
+        let n = try await store.nomenclator(version: LJ.int(cfg["versionNomenclator"]) ?? 0)
+        guard let el = n.elections[Self.elec(chamber)], let s = Self.resolve(scope, in: el) else { return [] }
+        let byIndex = Dictionary(el.scopes.map { ($0.i, $0) }, uniquingKeysWith: { a, _ in a })
+        // El nivel hijo más detallado (normalmente municipios)
+        guard let lv = s.children.keys.max(), let idx = s.children[lv] else { return [] }
+        return idx.compactMap { byIndex[$0] }
+            .map { Self.makeScope($0, levels: n.levels) }
+            .sorted { $0.name.localizedCompare($1.name) == .orderedAscending }
+    }
+
+    func municipalities(chamber: Chamber, province: Scope) async throws -> [Scope] {
+        try await children(of: province, chamber: chamber)
+    }
+
+    // MARK: Datos
+
+    func fetch(chamber: Chamber, scope: Scope) async throws -> ElectionSnapshot {
+        let store = DifuStore.shared
+        let cfg = try await store.getConfig()
+        let phaseNum = LJ.int(cfg["numeroDeFase"]) ?? 0
+        let advance = LJ.int(cfg["numeroDeAvance"]) ?? 0
+        let src = LJ.string(cfg["source"]) ?? "pro"
+        let cfgVersion = LJ.int(cfg["version"]) ?? 0
+        let isOpen = LJ.bool(cfg["isOpen"]) ?? false
+
+        let nomen = try await store.nomenclator(version: LJ.int(cfg["versionNomenclator"]) ?? 0)
+        let elec = Self.elec(chamber)
+        guard let el = nomen.elections[elec] else { throw DifuError.noElection }
+        guard let ds = Self.resolve(scope, in: el) else { throw DifuError.format("ámbito \(scope.name) no encontrado") }
+        let scopeName = ds.n
+
+        let moment = phaseNum >= 2 ? 1 : 0
+        var json: Any? = nil
+        var lastError: Error? = nil
+        var orders = [el.ord, 0, 1, 2]
+        if let known = await store.order(for: elec) { orders.insert(known, at: 0) }
+        var seen = Set<Int>()
+        for o in orders where seen.insert(o).inserted {
+            do {
+                json = try await store.get("scope/data/getScopeData/\(ds.c)/\(o)/\(elec)/\(moment)/0")
+                await store.setOrder(o, for: elec)
+                break
+            } catch {
+                lastError = error
+            }
+        }
+        if json == nil, ds.l == 1 {
+            json = try? await store.get("scope/data/getHome/\(elec)")
+        }
+
+        let partyMap = await store.parties(version: LJ.int(cfg["versionPartidosColor"]) ?? 0)
+
+        guard let root = json as? [String: Any] else {
+            // Todavía sin datos publicados: devolvemos el estado de la jornada
+            var s = Self.empty(chamber: chamber, scopeName: scopeName, seq: "cfg\(cfgVersion)")
+            s.phase = Self.phaseText(phaseNum, advance: advance, isOpen: isOpen)
+            if let e = lastError as? DifuError, case .http(let c) = e, c != 403 { throw e }
+            return s
+        }
+
+        let sc = (root["scope"] as? [String: Any]) ?? root
+        var snap = Self.empty(chamber: chamber, scopeName: (sc["nombre"] as? String) ?? scopeName, seq: "")
+        snap.phase = Self.phaseText(phaseNum, advance: advance, isOpen: isOpen)
+        let censoNoche = Self.pv(sc["censoNoche"], src)
+        let censoINE = Self.pv(sc["censoINE"], src)
+        snap.census = (censoNoche ?? censoINE).map { Int($0) }
+        snap.totalTables = Self.pv(sc["numMesas"], src).map { Int($0) }
+        let convocatoria = LJ.string(sc["convocatoria"]) ?? "11-26"
+        var envio = Self.pv(sc["envio"], src).map { Int($0) } ?? 0
+
+        // --- Día: apertura de mesas y avances de participación
+        if let av = (sc["avances"] as? [String: Any])?["avances"] as? [[String: Any]] {
+            for a in av {
+                guard let p = Self.pv(a["participacion"], src) else { continue }
+                let prev = (a["avancesAnt"] as? [[String: Any]])?.first.flatMap { Self.pv($0["participacion"], src) }
+                snap.turnoutProgress.append(TurnoutPoint(label: LJ.string(a["hora"]) ?? "Avance", pct: p, previousPct: prev))
+            }
+            if let last = snap.turnoutProgress.last {
+                snap.turnoutPct = last.pct
+                snap.previousTurnoutPct = last.previousPct
+            }
+            if let d = Self.pvString((sc["avances"] as? [String: Any])?["fecha"], src), let date = LJ.date(d) { snap.updatedAt = date }
+        }
+        if let ap = sc["apertura"] as? [String: Any], let pct = Self.pv(ap["porcMesasAbiertas"], src) {
+            snap.seatsNote = "Mesas constituidas: \(Fmt.pct(pct))"
+            if snap.turnoutProgress.isEmpty, let d = Self.pvString(ap["fecha"], src), let date = LJ.date(d) { snap.updatedAt = date }
+        }
+
+        // --- Noche: escrutinio
+        if let esc = sc["escrutinio"] as? [String: Any] {
+            if let e = Self.pv(esc["envio"], src) { envio = Int(e) }
+            let countedTables = Self.pv(esc["mesasEscrutadas"], src).map { Int($0) }
+            let totalTables = snap.totalTables
+            var countedPct = Self.pv(esc["porcMesasEscrutadas"], src) ?? 0
+            if countedPct == 0, let c = countedTables, let t = totalTables, t > 0 { countedPct = Double(c) / Double(t) * 100 }
+            snap.countedTables = countedTables
+            snap.countedPct = countedPct
+            snap.voters = Self.pv(esc["votosTotales"], src).map { Int($0) }
+            if let tp = Self.pv(esc["participacion"], src) { snap.turnoutPct = tp }
+            snap.validVotes = Self.pv(esc["votosValidos"], src).map { Int($0) }
+            snap.blankVotes = Self.pv(esc["votosBlancos"], src).map { Int($0) }
+            snap.nullVotes = Self.pv(esc["votosNulos"], src).map { Int($0) }
+            snap.candidacyVotes = Self.pv(esc["votosPartidos"], src).map { Int($0) }
+            snap.seatsInScope = (Self.pv(esc["cargosEleccion"], src) ?? Self.pv(esc["cargos"], src)).map { Int($0) }
+            if let d = Self.pvString(esc["fecha"], src), let date = LJ.date(d) { snap.updatedAt = date }
+
+            for p in esc["partidos"] as? [[String: Any]] ?? [] {
+                guard let code = LJ.string(p["codigo"]), code != "00" else { continue }
+                let info = partyMap["\(elec)|\(convocatoria)|\(Int(code) ?? -1)"]
+                var r = PartyResult(name: info?.nombre ?? code,
+                                    acronym: info?.siglas ?? code,
+                                    colorHex: info?.color,
+                                    votes: Int(Self.pv(p["votos"], src) ?? 0),
+                                    pct: Self.pv(p["porcentaje"], src) ?? 0,
+                                    seats: Int(Self.pv(p["cargos"], src) ?? 0))
+                if let cmp = (p["partidosEnfrentamiento"] as? [[String: Any]])?.first,
+                   let delta = cmp["delta"] as? [String: Any] {
+                    if let dv = Self.pv(delta["votosPorc"], src) { r.previousPct = r.pct - dv }
+                    if let dc = Self.pv(delta["cargos"], src) { r.previousSeats = r.seats - Int(dc) }
+                }
+                snap.parties.append(r)
+            }
+            if snap.seatsInScope == nil {
+                let parties = snap.parties
+                let sum = parties.reduce(0) { $0 + $1.seats }
+                if sum > 0 { snap.seatsInScope = sum }
+            }
+            if let ultimo = esc["partidoUltimoEscano"] as? [String: Any], let code = LJ.string(ultimo["codigo"]) {
+                let name = partyMap["\(elec)|\(convocatoria)|\(Int(code) ?? -1)"]?.siglas ?? code
+                var note = "Último escaño: \(name)"
+                if let cerca = esc["partidoCercano"] as? [String: Any], let c2 = LJ.string(cerca["codigo"]) {
+                    let n2 = partyMap["\(elec)|\(convocatoria)|\(Int(c2) ?? -1)"]?.siglas ?? c2
+                    if let falt = LJ.int(cerca["votosFaltantes"]) {
+                        note += " · \(n2) a \(Fmt.int(falt)) votos"
+                    }
+                }
+                snap.seatsNote = note
+            }
+        }
+
+        snap.seatsOfficial = src == "def"
+        snap.seq = "\(cfgVersion)-\(envio)-\(Int(snap.countedPct * 100))"
+        return snap
+    }
+
+    static func phaseText(_ phase: Int, advance: Int, isOpen: Bool) -> String {
+        if !isOpen && phase == 0 { return "La web oficial abre el 29N" }
+        switch phase {
+        case 0: return "Constitución de mesas"
+        case 1: return advance > 0 ? "Avance \(advance) de participación" : "Participación"
+        default: return "Escrutinio"
+        }
+    }
+
+    static func empty(chamber: Chamber, scopeName: String, seq: String) -> ElectionSnapshot {
+        ElectionSnapshot(chamber: chamber, scopeName: scopeName, seq: seq, phase: "", countedPct: 0,
+                         countedTables: nil, totalTables: nil, census: nil, voters: nil, turnoutPct: nil,
+                         previousTurnoutPct: nil, validVotes: nil, candidacyVotes: nil, blankVotes: nil,
+                         nullVotes: nil, seatsInScope: nil, seatsOfficial: false, seatsNote: nil,
+                         turnoutProgress: [], parties: [], updatedAt: Date(), fetchedAt: Date(),
+                         source: attribution, isSimulation: false)
+    }
+}
