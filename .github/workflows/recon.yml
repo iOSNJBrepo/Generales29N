@@ -2,7 +2,7 @@ name: Recon web oficial
 on:
   push:
     branches: [recon]
-    paths: ['recon/*.mjs', '.github/workflows/recon.yml']
+    paths: ['recon/*.mjs', 'recon/*.sh', '.github/workflows/recon.yml']
 permissions:
   contents: write
 jobs:
@@ -11,6 +11,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - run: sudo apt-get install -y dnsutils >/dev/null 2>&1 || true; bash recon/subdomains.sh || true
       - uses: actions/setup-node@v4
         with: { node-version: 20 }
       - run: npm i playwright@1 && npx playwright install --with-deps chromium
