@@ -1,0 +1,40 @@
+[
+	{
+		"id": "17682833481",
+		"tbs_sha256": "26865ced45eebce09a71b8db11de4bb4830bc798286722b56a832df949d6cc49",
+		"cert_sha256": "ca31915ec458e7e8b3ad084d3edf0f8ed9fe5f00a572cfe7fc54051314812e54",
+		"dns_names": [
+			"*.29neleccionesgenerales.com"
+		],
+		"pubkey_sha256": "91b0031f8c5b3d9eb47ec10001cf2d341ba8cfcc85dda691a7bd766dc6cb4248",
+		"not_before": "2026-10-09T00:00:00Z",
+		"not_after": "2027-04-24T23:59:59Z",
+		"revoked": false
+	},
+	{
+		"id": "17758990636",
+		"tbs_sha256": "21d06b64fab4003b052b2f72a657a03393facb28fa761455e340e7df2c596c60",
+		"cert_sha256": "8f9c723fb4ed8f3137d04f8bdbd4b65ac712a4b9fed56709c4fab8664c350978",
+		"dns_names": [
+			"29neleccionesgenerales.com",
+			"29neleccionesgenerales.es"
+		],
+		"pubkey_sha256": "52e01d76cd92546af26f7a44870848a33421248e91b6e173e7f3d83c6baf8bae",
+		"not_before": "2026-10-13T00:00:00Z",
+		"not_after": "2027-04-28T23:59:59Z",
+		"revoked": false
+	},
+	{
+		"id": "18193729954",
+		"tbs_sha256": "67f6a90f869207aeffd6aebba7daaf8d0bc872903e29b91c8a36cf5b056f5c10",
+		"cert_sha256": "ac4a4f22ed4eb73c8677afdcb403912ca1fae557bca35250168b9792e75d4b5c",
+		"dns_names": [
+			"*.29neleccionesgenerales.com",
+			"*.29neleccionesgenerales.es"
+		],
+		"pubkey_sha256": "27c9971d7c8d27879c492cb1628cdee30301d170f5dc936e84f1edb8f0b51c1f",
+		"not_before": "2026-11-05T17:22:11Z",
+		"not_after": "2027-05-22T18:22:11Z",
+		"revoked": false
+	}
+]

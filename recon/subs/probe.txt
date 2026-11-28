@@ -1,0 +1,7 @@
+host|dns|http_status|server|title
+29neleccionesgenerales.com|13.226.238.50 13.226.238.34 13.226.238.39 13.226.238.18 |403|*|ERROR: The request could not be satisfied
+29neleccionesgenerales.es|13.226.238.50 13.226.238.18 13.226.238.34 13.226.238.39 |403|*|ERROR: The request could not be satisfied
+prensa.29neleccionesgenerales.com|d1ln9v6axwj4iq.cloudfront.net. 3.170.42.47 3.170.42.75 3.170.42.70 3.170.42.29 |401|*|
+prensa.29neleccionesgenerales.es|d1ln9v6axwj4iq.cloudfront.net. 3.170.42.47 3.170.42.75 3.170.42.70 3.170.42.29 |401|*|
+resultados.29neleccionesgenerales.com|d3q8wp8o8fxsod.cloudfront.net. 3.170.42.84 3.170.42.71 3.170.42.43 3.170.42.35 |403|*|ERROR: The request could not be satisfied
+resultados.29neleccionesgenerales.es|d3q8wp8o8fxsod.cloudfront.net. 3.171.100.20 3.171.100.26 3.171.100.106 3.171.100.16 |403|*|ERROR: The request could not be satisfied
