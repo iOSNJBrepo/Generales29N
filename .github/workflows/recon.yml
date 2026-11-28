@@ -1,0 +1,27 @@
+name: Recon web oficial
+on:
+  push:
+    branches: [recon]
+    paths: ['recon/*.mjs', '.github/workflows/recon.yml']
+permissions:
+  contents: write
+jobs:
+  recon:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: npm i playwright@1 && npx playwright install --with-deps chromium
+      - run: |
+          for u in https://resultados.29neleccionesgenerales.com https://resultados.29neleccionesgenerales.es; do
+            echo "== $u"; curl -sSIL -m 20 "$u" | head -30 || true
+          done > recon/headers.txt 2>&1
+      - run: node recon/capture.mjs https://resultados.29neleccionesgenerales.com/ || true
+      - run: |
+          rm -rf node_modules package.json package-lock.json
+          git config user.name "github-actions"; git config user.email "actions@github.com"
+          git add -f recon
+          git commit -m "Recon resultados web oficial [skip ci]" || true
+          git push origin HEAD:recon
