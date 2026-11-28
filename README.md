@@ -1,56 +1,91 @@
-# Elecciones 29N · resultados en directo (iOS)
+<p align="center">
+  <img src="docs/icono.png" width="160" alt="Icono de Elecciones 29N">
+</p>
 
-App SwiftUI para seguir el escrutinio provisional de las elecciones generales del 29 de noviembre de 2026:
-Congreso y Senado, España / comunidades / circunscripciones / voto exterior (CERA) / municipios,
-hemiciclo, escaños, votos, participación y avances, comparación con 2023, **Actividad en directo**
-(pantalla de bloqueo + Dynamic Island) y **notificaciones periódicas**.
+<h1 align="center">Elecciones 29N · Resultados en directo</h1>
 
-> Datos provisionales sin validez jurídica. App no oficial.
+<p align="center">
+  App para iOS que sigue en tiempo real el escrutinio de las elecciones generales del <b>29 de noviembre de 2026</b>
+  con los datos oficiales del Ministerio del Interior.<br>
+  Actividad en directo, Dynamic Island, notificaciones y diseño Liquid Glass de iOS 26.
+</p>
 
-## Fuentes de datos (Ajustes › Fuente de datos)
+<p align="center">
+  <a href="https://github.com/iOSNJBrepo/Generales29N/releases/latest"><b>⬇️ Descargar la última IPA</b></a>
+</p>
 
-| Fuente | Qué es |
+> Datos provisionales sin validez jurídica. Esta app no es oficial ni está vinculada al Ministerio del Interior.
+
+---
+
+## Funciones
+
+| Pestaña | Qué hay |
 |---|---|
-| **Interior · API Generales29N** | Escrutinio provisional del Ministerio del Interior normalizado por `api.generales29n.com` (beta gratuita, clave personal en la cabecera `X-Api-Key`). Activa «Usar datos de simulacro» para probar hoy con datos de prueba. |
-| **URL propia (experimental)** | Cualquier JSON de resultados con marcadores `{camara}`, `{ambito}`, `{codigo}`, `{tipo}`. El lector acepta nombres de campo en inglés o español. |
-| **Simulación** | Datos inventados que van del 0 al 100 % en 25 min, para probar la Actividad en directo y las notificaciones sin red. |
+| **Resultados** | Hemiciclo del Congreso, escaños, votos y porcentaje de cada formación, participación por avances (14:00 y 18:00), % escrutado, comparación con 2023 y candidatos del Senado más votados. Antes de que empiece el recuento ya salen todas las formaciones que se presentan. |
+| **Territorios** | España, comunidades, provincias (circunscripciones), voto exterior (CERA) y municipios, con el árbol territorial oficial. Incluye la **batalla por el último escaño** de cada provincia: quién lo tiene, quién lo persigue y cuántos votos le faltan. |
+| **Pactos** | Simulador de mayorías: suma formaciones y comprueba si llegan a 176 escaños, con el hemiciclo resaltado. |
+| **Directo** | Señal en directo de la rueda de prensa oficial (con imagen en imagen) y vídeos publicados. |
+| **Ajustes** | Partidos favoritos, frecuencia de refresco y notificaciones, Actividad en directo, alertas de último escaño y explorador de la web oficial. |
 
-El repositorio oficial de Interior para medios exige acreditación, y la web pública
-`resultados.29neleccionesgenerales.es` no documenta su API; por eso la fuente principal es la API de Generales29N.
+### Actividad en directo y notificaciones
 
-## Compilar en GitHub Actions
+- **Pantalla de bloqueo y Dynamic Island:** % escrutado, participación y los escaños de las primeras formaciones (tus favoritas primero).
+- **Notificaciones:** cada avance de participación, resumen periódico, hitos del escrutinio (primeros datos, cada X %, 100 %), cambios de escaños de tus partidos favoritos y cambios en la batalla por el último escaño.
 
-Cada push a `main` (o «Run workflow» en *Compilar iOS*) genera el proyecto con XcodeGen y compila en `macos-15`.
-El artefacto **EleccionesLive-ipa** contiene:
+## Fuente de datos
 
-- `EleccionesLive-sin-firmar.ipa` si no hay secretos de firma → instálalo con **Sideloadly**, **AltStore** o similar con tu Apple ID.
-- `EleccionesLive-firmado.ipa` si defines estos secretos:
-  `BUILD_CERTIFICATE_BASE64`, `P12_PASSWORD`, `APP_PROFILE_BASE64`, `WIDGET_PROFILE_BASE64`, `APP_BUNDLE_ID`
-  (perfiles para `APP_BUNDLE_ID` y `APP_BUNDLE_ID.widget`; development o ad-hoc).
+La app lee directamente el servicio de difusión de la web oficial de resultados
+(`resultados.29neleccionesgenerales.com`): configuración de la noche, nomenclátor territorial, catálogo de partidos
+y datos de cada ámbito para el Congreso y el Senado. Para pruebas sin red existe el modo **Simulación**, que va del 0 al
+100 % en unos minutos.
 
-## Cómo se actualiza
+La web oficial solo responde desde España, así que la app debe usarse con una conexión española.
 
-- **App abierta:** cada 10–300 s (configurable).
-- **Segundo plano:** la app pide a iOS refrescos cada *N* minutos (`BGAppRefreshTask`) y, cuando hay datos nuevos,
-  actualiza la Actividad en directo y envía la notificación resumen. iOS decide cuándo ejecutarlos: pueden retrasarse,
-  sobre todo con poca batería o si la app se usa poco. Con la app abierta en primer plano todo es inmediato.
-- **Notificaciones:** resumen como mucho cada *N* minutos, más avisos de hito (primeros datos, cada X % escrutado,
-  cambio de escaños, 100 %).
-- **Push (opcional, cuenta de Apple Developer de pago):** el workflow *Noche electoral* corre hasta ~6 h en GitHub
-  Actions, consulta la API cada minuto y envía por APNs la Actividad en directo y las notificaciones, con la app cerrada.
-  Secretos: `APNS_KEY_P8`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_ENV` (`sandbox`/`production`), `APP_BUNDLE_ID`,
-  `GEN29N_API_KEY`, `LA_PUSH_TOKEN` y `DEVICE_TOKEN` (cópialos desde Ajustes › Modo push en la app).
-  Con un Apple ID gratuito no existen tokens push: usa el modo normal.
+## Instalación
+
+1. Descarga `EleccionesLive-sin-firmar.ipa` desde [Releases](https://github.com/iOSNJBrepo/Generales29N/releases/latest).
+2. Instálala con **Sideloadly**, **AltStore**, **SideStore** o similar, usando tu Apple ID.
+3. Abre la app, permite las notificaciones y elige tus partidos favoritos en **Ajustes**.
+
+Requiere iOS 17 o superior. El aspecto Liquid Glass se activa en iOS 26.
+
+## Compilación
+
+No hace falta un Mac: cada push a `main` compila la app en GitHub Actions (`macos-26`, Xcode 26) con
+[XcodeGen](https://github.com/yonaskolb/XcodeGen) y publica la IPA sin firmar en **Releases** (`build-N`).
+
+Para una IPA firmada, añade estos secretos al repositorio:
+`BUILD_CERTIFICATE_BASE64`, `P12_PASSWORD`, `APP_PROFILE_BASE64`, `WIDGET_PROFILE_BASE64` y `APP_BUNDLE_ID`
+(perfiles para `APP_BUNDLE_ID` y `APP_BUNDLE_ID.widget`).
+
+Compilación local en un Mac:
+
+```bash
+brew install xcodegen
+xcodegen generate
+open EleccionesLive.xcodeproj
+```
+
+### Push con la app cerrada (opcional)
+
+Con una cuenta de Apple Developer de pago, el workflow **Noche electoral** consulta los datos cada minuto durante unas
+horas y envía la Actividad en directo y las notificaciones por APNs.
+Secretos: `APNS_KEY_P8`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_ENV` (`sandbox` o `production`), `APP_BUNDLE_ID`,
+`LA_PUSH_TOKEN` y `DEVICE_TOKEN` (cópialos desde **Ajustes › Modo push** en la app).
+Con un Apple ID gratuito no hay tokens push; en ese caso la app se actualiza en primer plano y con refrescos en segundo plano.
 
 ## Estructura
 
 ```
-project.yml              XcodeGen (app + extensión de widget)
-App/                     SwiftUI, proveedores de datos, notificaciones, Live Activity, refresco en segundo plano
-Shared/                  Modelos y ActivityAttributes (compartidos con la extensión)
-Widget/                  Actividad en directo y Dynamic Island
-scripts/noche_electoral.py   Bucle APNs para el workflow opcional
-.github/workflows/       build.yml · noche-electoral.yml
+project.yml                 Proyecto XcodeGen (app + extensión de widget)
+App/                        SwiftUI: pestañas, proveedor oficial, notificaciones, Actividad en directo, refresco en segundo plano
+Shared/                     Modelos y ActivityAttributes compartidos con la extensión
+Widget/                     Actividad en directo y Dynamic Island
+scripts/noche_electoral.py  Bucle APNs del workflow opcional
+.github/workflows/          build.yml · noche-electoral.yml
 ```
 
-Atribución exigida por la API: «Fuente: Ministerio del Interior · Datos: Generales29N.com (Color Vivo)».
+---
+
+<sub>Fuente de los datos: Ministerio del Interior. Resultados provisionales.</sub>
