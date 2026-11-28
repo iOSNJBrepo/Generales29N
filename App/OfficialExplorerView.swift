@@ -88,10 +88,10 @@ final class ExplorerModel: NSObject, ObservableObject, WKScriptMessageHandler, W
           while ((m = reA.exec(t))) found[m[1]] = 1;
           while ((m = reB.exec(t))) found[m[1]] = 1;
           var ctx = [];
-          ['backend-difu', 'getConfig', 'numeroDeAvance'].forEach(function(term){
+          ['backend-difu', 'getDayData', 'getScopeData', 'electoralMoment', 'escrutinioAnt', 'nv=J(', 'getMesas', 'getActa'].forEach(function(term){
             var idx = 0;
-            while ((idx = t.indexOf(term, idx)) >= 0 && ctx.length < 80) {
-              ctx.push(term + ' » ' + t.slice(Math.max(0, idx - 300), idx + 500).replace(/\\s+/g, ' '));
+            while ((idx = t.indexOf(term, idx)) >= 0 && ctx.length < 120) {
+              ctx.push(term + ' » ' + t.slice(Math.max(0, idx - 400), idx + 1600).replace(/\\s+/g, ' '));
               idx += term.length;
             }
           });
@@ -106,6 +106,65 @@ final class ExplorerModel: NSObject, ObservableObject, WKScriptMessageHandler, W
     })();
     """
 
+    /// Prueba ligera del backend oficial: nomenclátor, catálogo de candidaturas y algunas combinaciones de getScopeData.
+    static let probe = """
+    return await (async function(){
+      var send = window.__capSend || function(){};
+      var F = window.__origFetch || fetch;
+      var base = location.origin + '/backend-difu';
+      function shape(v, d){
+        if (d > 5) return '…';
+        if (Array.isArray(v)) return v.length ? ['[' + v.length + ']', shape(v[0], d + 1)] : '[]';
+        if (v && typeof v === 'object') { var o = {}; Object.keys(v).slice(0, 40).forEach(function(k){ o[k] = shape(v[k], d + 1); }); return o; }
+        return (typeof v === 'string') ? ('"' + v.slice(0, 40) + '"') : v;
+      }
+      async function get(path){
+        try {
+          var r = await F(base + path, { headers: { 'Accept': 'application/json' } });
+          var t = await r.text(); var j = null;
+          try { j = JSON.parse(t); } catch(e){}
+          return { status: r.status, text: t, json: j };
+        } catch(e) { return { status: 0, text: String(e), json: null }; }
+      }
+      var out = [];
+      var cfg = await get('/web/getConfig');
+      var nom = await get('/nomenclator/getNomenclator');
+      out.push('== getNomenclator ' + nom.status + ' (' + nom.text.length + ' bytes)');
+      out.push('ESQUEMA: ' + JSON.stringify(shape(nom.json, 0)));
+      out.push('INICIO: ' + nom.text.slice(0, 12000));
+      var par = await get('/nomenclator/getPartidosColorAgrup');
+      out.push('\\n== getPartidosColorAgrup ' + par.status + ' (' + par.text.length + ' bytes)');
+      out.push('ESQUEMA: ' + JSON.stringify(shape(par.json, 0)));
+      out.push('INICIO: ' + par.text.slice(0, 8000));
+      // Busca identificadores de ámbito en el nomenclátor
+      var ids = [];
+      (function walk(v, d){
+        if (d > 6 || ids.length > 6 || !v || typeof v !== 'object') return;
+        if (!Array.isArray(v)) {
+          ['scopeId','id','codigo','code','idAmbito'].forEach(function(k){ if (v[k] != null && ids.indexOf(String(v[k])) < 0 && ids.length < 6) ids.push(String(v[k])); });
+        }
+        (Array.isArray(v) ? v.slice(0, 3) : Object.keys(v).map(function(k){ return v[k]; })).forEach(function(c){ walk(c, d + 1); });
+      })(nom.json, 0);
+      if (ids.indexOf('0') < 0) ids.unshift('0');
+      out.push('\\n== IDS candidatos: ' + ids.join(', '));
+      var tries = 0;
+      for (var a = 0; a < Math.min(ids.length, 3); a++) {
+        for (var ec of [2, 3, 1]) {
+          for (var mo of [0, 1]) {
+            for (var ord of [0, 1]) {
+              if (tries++ > 30) break;
+              var path = '/scope/data/getScopeData/' + encodeURIComponent(ids[a]) + '/' + ord + '/' + ec + '/' + mo + '/0';
+              var r = await get(path);
+              out.push('-- ' + path + ' → ' + r.status + ' ' + r.text.length + 'b ' + r.text.slice(0, r.status === 200 ? 4000 : 300).replace(/\\s+/g, ' '));
+            }
+          }
+        }
+      }
+      send('discovery://probe', 200, 'text/plain', out.join('\\n'));
+      return tries;
+    })();
+    """
+
     weak var webView: WKWebView?
     @Published var analyzing = false
 
@@ -113,7 +172,9 @@ final class ExplorerModel: NSObject, ObservableObject, WKScriptMessageHandler, W
         guard let wv = webView else { return }
         analyzing = true
         wv.callAsyncJavaScript(Self.discovery, arguments: [:], in: nil, in: .page) { [weak self] _ in
-            Task { @MainActor in self?.analyzing = false }
+            wv.callAsyncJavaScript(Self.probe, arguments: [:], in: nil, in: .page) { _ in
+                Task { @MainActor in self?.analyzing = false }
+            }
         }
     }
 
@@ -153,7 +214,9 @@ final class ExplorerModel: NSObject, ObservableObject, WKScriptMessageHandler, W
             lines.append("  \(url)")
             if url.hasPrefix("discovery:") || url.contains("backend-difu") {
                 lines.append(r.snippet)
-            } else if r.looksLikeData && !url.contains("firebaseinstallations") {
+            } else if url.contains("google") || url.contains("/locales/") {
+                continue
+            } else if r.looksLikeData {
                 lines.append("  " + String(r.snippet.prefix(1500)).replacingOccurrences(of: "\n", with: " "))
             }
             lines.append("")
@@ -205,7 +268,7 @@ struct OfficialExplorerView: View {
                     List {
                         Section {
                             Toggle("Solo datos (JSON)", isOn: $model.onlyData)
-                            Button(model.analyzing ? "Analizando código…" : "Analizar código de la web (rutas del backend)") {
+                            Button(model.analyzing ? "Analizando código…" : "Analizar código y probar el backend") {
                                 model.analyzeCode()
                             }
                             .disabled(model.analyzing)
